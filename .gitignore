@@ -1,0 +1,27 @@
+# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Data & Large Binary Archives (raw MIT-BIH zip/extracted files & cached arrays)
+data/
+*.zip
+*.npy
+*.npz
+*.mmap
+
+# Generated Outputs (local runs; Kaggle saves to /kaggle/working/arrhythmia_project/)
+outputs/
+*.pt
+*.pth
+*.ckpt
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,144 @@
+# =============================================================================
+# Multi-View ECG Arrhythmia Classification Configuration
+# Target Environment: Kaggle GPU Notebooks (with automatic local fallback)
+# =============================================================================
+
+project:
+  name: "arrhythmia_project"
+  title: "Multi-View Deep Learning for ECG-Based Arrhythmia Classification Using Feature Fusion"
+  seed: 42
+  deterministic: true
+
+paths:
+  # Kaggle auto-detection searches /kaggle/input/ recursively for WFDB MIT-BIH files
+  kaggle_input_root: "/kaggle/input"
+  kaggle_working_root: "/kaggle/working/arrhythmia_project"
+  # Fallback / local paths (relative to repo root if not absolute)
+  local_dataset_dir: "data/raw/mit-bih-arrhythmia-database-1.0.0"
+  local_zip_path: "mitdb-1.0.0.zip"
+  local_working_root: "outputs"
+
+dataset:
+  expected_fs: 360
+  expected_num_records: 48
+  expected_num_subjects: 47
+  # Recordings 201 and 202 come from the same subject (male, age 68)
+  shared_subject_groups:
+    "201": "201_202"
+    "202": "201_202"
+  # Paced recordings in MIT-BIH (identified during dataset validation)
+  paced_records: ["102", "104", "107", "217"]
+  # Primary objective: 5-class AAMI EC57 mapping
+  # Set task_mode to "4class" to benchmark N/S/V/F excluding Q and paced records
+  task_mode: "5class"
+  exclude_paced_in_4class: true
+
+preprocessing:
+  filter:
+    enabled: true
+    type: "butterworth_bandpass"
+    lowcut_hz: 0.5
+    highcut_hz: 40.0
+    order: 4
+    zero_phase: true
+    # Optional notch filter (set enabled: true only if 60 Hz interference warrants it)
+    notch:
+      enabled: false
+      freq_hz: 60.0
+      quality_factor: 30.0
+  # Channel handling:
+  # "preserve_raw" keeps lead order as stored in .dat/.hea (2 channels).
+  # "canonical_mlii_first" swaps channels on record 114 (V5, MLII -> MLII, V5) so channel 0
+  # prefers MLII where available (note: 102 and 104 have V5, V2 and have no MLII).
+  channel_policy: "preserve_raw"
+  segmentation:
+    pre_sec: 0.25    # 90 samples at 360 Hz
+    post_sec: 0.45   # 162 samples at 360 Hz -> total 252 samples
+    boundary_policy: "exclude"  # "exclude" or "edge_pad" (never circular wrap)
+  normalization:
+    # Fit channel-wise statistics on training partition only
+    method: "zscore"  # "zscore" or "robust"
+    per_channel: true
+    clip_std: null    # Optional outlier clipping in std units after scaling (null = disabled)
+
+splitting:
+  # "patient_stratified" (70/15/15 subject split) or "inter_patient_ds1_ds2" (de Chazal)
+  strategy: "patient_stratified"
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+  seed: 42
+  # Optional explicit overrides if using inter_patient_ds1_ds2
+  ds1_val_ratio: 0.20
+
+features:
+  cwt:
+    wavelet: "cmor1.5-1.0"
+    num_scales: 32
+    min_freq_hz: 1.0
+    max_freq_hz: 45.0
+    target_time_bins: 126  # Downsampled from 252 (factor 2) for compact float16 caching
+    dtype: "float16"
+    use_log_magnitude: true
+    normalize_per_channel: true
+    chunk_size: 2048
+    num_workers: 4
+  handcrafted:
+    # Causal mode omits next_rr features to test strictly online/causal inference
+    causal_only: false
+    local_rr_window: 10
+    normalize_method: "standard"  # "standard" or "robust"
+
+imbalance:
+  # Options: "none", "weighted_ce", "weighted_sampler", "focal", "effective_num", "combined"
+  strategy: "weighted_ce"
+  weight_mode: "inverse_sqrt"  # "inverse" or "inverse_sqrt"
+  max_class_weight: 10.0       # Clip extreme minority weights
+  sampler_power: 0.5           # Partial balancing exponent in (0, 1] for WeightedRandomSampler
+  focal_gamma: 2.0
+  effective_num_beta: 0.9999
+  augmentation:
+    enabled: true
+    prob: 0.5
+    amplitude_scale_range: [0.9, 1.1]
+    max_time_shift_samples: 6
+    gaussian_noise_std: 0.02   # Applied to normalized raw ECG
+
+models:
+  cnn_1d:
+    in_channels: 2
+    base_channels: 32
+    embedding_dim: 128
+    dropout: 0.3
+    use_se: true
+  cnn_2d:
+    in_channels: 2
+    base_channels: 24
+    embedding_dim: 128
+    dropout: 0.3
+  feature_mlp:
+    hidden_dims: [128, 96]
+    embedding_dim: 64
+    dropout: 0.25
+  fusion:
+    mode: "concat"  # "concat", "gated", or "attention"
+    hidden_dim: 192
+    dropout: 0.35
+
+training:
+  batch_size: 256
+  eval_batch_size: 512
+  epochs: 40
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  optimizer: "adamw"
+  scheduler: "cosine"       # "cosine" or "plateau"
+  warmup_epochs: 3
+  min_lr: 0.00001
+  grad_clip_norm: 1.0
+  early_stopping_patience: 10
+  selection_metric: "macro_f1"
+  mixed_precision: true
+  num_workers: 2            # Auto-capped cleanly to available CPU cores
+  save_every_epochs: 5
+  resume: true
