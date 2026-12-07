@@ -231,14 +231,60 @@ def test_pytorch_models_losses_and_aligned_dataset():
         assert logits.shape == (8, 5)
         assert "fused_embedding" in details
 
-    # Test class weights & loss functions (with label smoothing)
+    # Test class weights & loss functions (with label smoothing and logit adjustment)
     w = compute_class_weights(labels, num_classes=5, mode="inverse_sqrt", max_weight=3.0)
     assert w.shape == (5,)
     assert torch.all(w <= 3.0)
-    for strat in ("none", "weighted_ce", "focal", "effective_num", "combined"):
+    for strat in ("none", "logit_adjust", "weighted_ce", "focal", "effective_num", "combined"):
         crit, _ = build_loss_fn(labels, 5, {"strategy": strat, "label_smoothing": 0.05}, torch.device("cpu"))
         loss = crit(logits, torch.from_numpy(labels))
         assert torch.isfinite(loss)
+
+
+def test_sequence_context_model_and_calibration():
+    torch = pytest.importorskip("torch")
+    from src.evaluation.calibration import apply_prior_calibration, tune_prior_calibration
+    from src.models.sequence_model import (
+        BeatSequenceBiGRU,
+        BeatSequenceDataset,
+        build_within_record_sequence_map,
+    )
+
+    meta = pd.DataFrame(
+        {
+            "record_id": ["100"] * 6 + ["101"] * 5,
+            "subject_id": ["100"] * 6 + ["101"] * 5,
+            "label_idx": [0, 0, 1, 0, 2, 0, 0, 3, 0, 4, 0],
+        }
+    )
+    seq_map = build_within_record_sequence_map(meta, window_radius=2, causal_only=False)
+    assert seq_map.shape == (11, 5)
+    # Record 100 (indices 0..5) must never reference record 101 (indices 6..10)
+    assert np.all(seq_map[:6] <= 5)
+    assert np.all(seq_map[6:] >= 6)
+
+    embs = np.random.randn(11, 64).astype(np.float32)
+    labels = meta["label_idx"].to_numpy(dtype=np.int64)
+    seq_ds = BeatSequenceDataset(np.arange(11), seq_map, embs, labels, augment=True)
+    assert seq_ds[0]["seq"].shape == (5, 64)
+
+    batch_seq = torch.stack([seq_ds[i]["seq"] for i in range(4)], dim=0)
+    model = BeatSequenceBiGRU(in_dim=64, hidden_dim=32, num_layers=2, num_classes=5, bidirectional=True)
+    out = model({"seq": batch_seq})
+    assert out.shape == (4, 5)
+    assert torch.all(torch.isfinite(out))
+
+    probs = np.array(
+        [[0.7, 0.2, 0.05, 0.03, 0.02], [0.4, 0.4, 0.1, 0.05, 0.05], [0.2, 0.1, 0.6, 0.05, 0.05], [0.5, 0.1, 0.1, 0.25, 0.05], [0.3, 0.1, 0.1, 0.1, 0.4]],
+        dtype=np.float32,
+    )
+    y_val = np.array([0, 1, 2, 3, 4], dtype=np.int64)
+    tau, priors, cal_m = tune_prior_calibration(probs, y_val, labels, ["N", "S", "V", "F", "Q"])
+    assert 0.0 <= tau <= 1.0
+    p_cal, prob_cal = apply_prior_calibration(probs, priors, tau=tau)
+    assert p_cal.shape == (5,)
+    assert np.allclose(prob_cal.sum(axis=1), 1.0, atol=1e-4)
+    assert cal_m["macro_f1"] >= 0.0
 
 
 def test_real_mitdb_triplets_if_present():

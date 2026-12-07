@@ -31,6 +31,7 @@ from src.data import (
 from src.data.datasets import MultiViewECGDataset
 from src.data.preprocessing import apply_ecg_filters
 from src.evaluation import (
+    apply_prior_calibration,
     compute_classification_metrics,
     compute_per_subject_metrics,
     format_metrics_summary,
@@ -41,6 +42,7 @@ from src.evaluation import (
     plot_training_history,
     run_traditional_ml_baselines,
     save_comparison_table,
+    tune_prior_calibration,
 )
 from src.features import (
     CWTNormalizer,
@@ -49,7 +51,13 @@ from src.features import (
     generate_or_load_cwt_memmap,
     plot_cwt_scalograms_by_class,
 )
-from src.models import build_model_from_config
+from src.models import (
+    BeatSequenceBiGRU,
+    BeatSequenceDataset,
+    build_model_from_config,
+    build_within_record_sequence_map,
+    extract_multiview_embeddings,
+)
 from src.training import make_dataloaders, predict_loader, train_model
 from src.utils import load_config, log_environment_info, resolve_project_paths, save_run_metadata, set_seed
 
@@ -156,7 +164,7 @@ def run_all(
     comparison_rows: List[Dict[str, Any]] = []
     val_results_by_exp: Dict[str, Dict[str, Any]] = {}
 
-    run_exps = experiments or ["E1", "E2", "E3", "E4", "E5", "E6"]
+    run_exps = experiments or ["E1", "E2", "E3", "E4", "E5", "E6", "E7"]
 
     if "E1" in run_exps:
         print("\n[Stage 5] Running E1: Traditional ML Baselines...")
@@ -219,6 +227,7 @@ def run_all(
     }
 
     trained_models: Dict[str, tuple[torch.nn.Module, Any]] = {}
+    val_loaders_by_exp: Dict[str, Any] = {}
     for exp in neural_exps:
         print(f"\n[Stage 6] Training {exp}: {exp_descriptions[exp]}...")
         set_seed(seed, deterministic=bool(cfg["project"].get("deterministic", True)))
@@ -254,6 +263,88 @@ def run_all(
         )
         val_results_by_exp[exp] = res.val_metrics
         trained_models[exp] = (model, test_loader)
+        val_loaders_by_exp[exp] = val_loader
+
+    # E7: Multi-Beat Sequence Context BiGRU over E6 fused embeddings + physiological features
+    if "E7" in run_exps and "E6" in trained_models:
+        seq_cfg = cfg.get("models", {}).get("sequence_context", {})
+        if seq_cfg.get("enabled", True):
+            print("\n[Stage 6B] Training E7: Multi-Beat Sequence Context BiGRU...")
+            e6_model, _ = trained_models["E6"]
+            full_eval_ds = MultiViewECGDataset(
+                indices=np.arange(len(seg.windows), dtype=np.int64),
+                labels=labels,
+                raw_windows=seg.windows,
+                cwt_scalograms=cwt_mmap,
+                handcrafted_features=X_feat_scaled,
+                raw_normalizer=raw_normalizer,
+                cwt_normalizer=cwt_normalizer,
+                augment=False,
+            )
+            e6_embs = extract_multiview_embeddings(
+                e6_model,
+                full_eval_ds,
+                device=device,
+                batch_size=int(cfg["training"].get("eval_batch_size", 512)),
+                num_workers=0,
+                use_amp=bool(cfg["training"].get("mixed_precision", True)),
+            )
+            seq_inputs = np.concatenate([e6_embs, X_feat_scaled], axis=1).astype(np.float32)
+            seq_map = build_within_record_sequence_map(
+                seg.metadata,
+                window_radius=int(seq_cfg.get("window_radius", 5)),
+                causal_only=bool(seq_cfg.get("causal_only", False)),
+            )
+            seq_tr_ds = BeatSequenceDataset(split.train_idx, seq_map, seq_inputs, labels, augment=True, seed=seed)
+            seq_va_ds = BeatSequenceDataset(split.val_idx, seq_map, seq_inputs, labels, augment=False)
+            seq_te_ds = BeatSequenceDataset(split.test_idx, seq_map, seq_inputs, labels, augment=False)
+
+            seq_train_cfg = copy.deepcopy(cfg)
+            seq_train_cfg["training"]["epochs"] = int(seq_cfg.get("epochs", 25))
+            seq_tr_l, seq_va_l, seq_te_l = make_dataloaders(
+                seq_tr_ds, seq_va_ds, seq_te_ds, train_labels, len(class_names), seq_train_cfg
+            )
+            e7_model = BeatSequenceBiGRU(
+                in_dim=seq_inputs.shape[1],
+                hidden_dim=int(seq_cfg.get("hidden_dim", 128)),
+                num_layers=int(seq_cfg.get("num_layers", 2)),
+                num_classes=len(class_names),
+                dropout=float(seq_cfg.get("dropout", 0.35)),
+                bidirectional=not bool(seq_cfg.get("causal_only", False)),
+            )
+            res_e7 = train_model(
+                model=e7_model,
+                train_loader=seq_tr_l,
+                val_loader=seq_va_l,
+                train_labels=train_labels,
+                class_names=class_names,
+                config=seq_train_cfg,
+                checkpoints_dir=paths.checkpoints_dir,
+                experiment_tag="E7_SeqBiGRU",
+                device=device,
+                verbose=True,
+            )
+            print(format_metrics_summary(res_e7.val_metrics, "E7_SeqBiGRU Validation"))
+            plot_training_history(res_e7.history, "E7_SeqBiGRU", paths.plots_dir / "E7_training_curves.png")
+            plot_confusion_matrices(
+                res_e7.val_metrics["confusion_matrix_raw"],
+                res_e7.val_metrics["confusion_matrix_normalized"],
+                class_names,
+                "E7_SeqBiGRU (Val)",
+                paths.plots_dir / "E7_val_confusion.png",
+            )
+            comparison_rows.append(
+                metrics_to_comparison_row(
+                    "E7_SeqBiGRU",
+                    "Multi-Beat Sequence BiGRU (E6 + RR Context)",
+                    res_e7.val_metrics,
+                    class_names,
+                    split_name="val",
+                )
+            )
+            val_results_by_exp["E7_SeqBiGRU"] = res_e7.val_metrics
+            trained_models["E7_SeqBiGRU"] = (e7_model, seq_te_l)
+            val_loaders_by_exp["E7_SeqBiGRU"] = seq_va_l
 
     # Optional imbalance strategy benchmark on E6 (or E2 if E6 not run)
     if imbalance_strategies:
@@ -295,16 +386,36 @@ def run_all(
     if eval_test_best and trained_models:
         # Select best neural model by validation macro-F1
         best_exp = max(
-            [e for e in neural_exps],
+            trained_models.keys(),
             key=lambda e: val_results_by_exp[e]["macro_f1"],
         )
         print(f"\n[Stage 7] Final Untouched Test Evaluation on Selected Model: {best_exp}...")
         best_model, test_loader = trained_models[best_exp]
+        val_loader_best = val_loaders_by_exp[best_exp]
+
+        # Tune single scalar prior-calibration tau strictly on validation Macro-F1
+        vy_t, _, vy_prob, _ = predict_loader(
+            best_model, val_loader_best, device=device, use_amp=bool(cfg["training"].get("mixed_precision", True))
+        )
+        best_tau, priors, val_cal_metrics = tune_prior_calibration(
+            vy_prob, vy_t, train_labels, class_names
+        )
+        print(
+            f"[Calibration] Validation-tuned prior tau={best_tau:.2f} | "
+            f"val_mF1 raw={val_results_by_exp[best_exp]['macro_f1']:.4f} -> cal={val_cal_metrics['macro_f1']:.4f}"
+        )
+
         ty_t, ty_p, ty_prob, t_idx = predict_loader(
             best_model, test_loader, device=device, use_amp=bool(cfg["training"].get("mixed_precision", True))
         )
         test_metrics = compute_classification_metrics(ty_t, ty_p, y_prob=ty_prob, class_names=class_names)
-        print(format_metrics_summary(test_metrics, f"{best_exp} Final Held-Out Test"))
+        print(format_metrics_summary(test_metrics, f"{best_exp} Final Held-Out Test (Uncalibrated)"))
+
+        ty_p_cal, ty_prob_cal = apply_prior_calibration(ty_prob, priors, tau=best_tau)
+        test_metrics_cal = compute_classification_metrics(
+            ty_t, ty_p_cal, y_prob=ty_prob_cal, class_names=class_names
+        )
+        print(format_metrics_summary(test_metrics_cal, f"{best_exp} Final Held-Out Test (Val-Calibrated tau={best_tau:.2f})"))
 
         plot_confusion_matrices(
             test_metrics["confusion_matrix_raw"],
@@ -322,6 +433,8 @@ def run_all(
         test_meta = seg.metadata.iloc[t_idx].copy()
         test_meta["pred_idx"] = ty_p
         test_meta["pred_class"] = [class_names[i] for i in ty_p]
+        test_meta["pred_cal_idx"] = ty_p_cal
+        test_meta["pred_cal_class"] = [class_names[i] for i in ty_p_cal]
         for c_i, c_name in enumerate(class_names):
             test_meta[f"prob_{c_name}"] = ty_prob[:, c_i]
         test_meta.to_csv(paths.predictions_dir / f"{best_exp}_test_predictions.csv", index=False)
@@ -333,10 +446,19 @@ def run_all(
         print("\nPer-Subject Test Performance:")
         print(subj_df.to_string(index=False))
 
-        test_row = metrics_to_comparison_row(
-            f"{best_exp}_TEST", exp_descriptions[best_exp], test_metrics, class_names, split_name="test"
-        )
-        save_comparison_table([test_row], paths.metrics_dir / "final_test_metrics.csv")
+        test_rows = [
+            metrics_to_comparison_row(
+                f"{best_exp}_TEST", exp_descriptions.get(best_exp, best_exp), test_metrics, class_names, split_name="test"
+            ),
+            metrics_to_comparison_row(
+                f"{best_exp}_TEST_CAL_tau{best_tau:.2f}",
+                f"{exp_descriptions.get(best_exp, best_exp)} (Val-Calibrated)",
+                test_metrics_cal,
+                class_names,
+                split_name="test",
+            ),
+        ]
+        save_comparison_table(test_rows, paths.metrics_dir / "final_test_metrics.csv")
         test_summary = test_metrics
 
     if package_zip:

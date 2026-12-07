@@ -1,5 +1,10 @@
 """Evaluation metrics, visualizations, traditional ML baselines, and experiment comparison."""
 
+from src.evaluation.calibration import (
+    apply_prior_calibration,
+    compute_train_priors,
+    tune_prior_calibration,
+)
 from src.evaluation.comparison import (
     metrics_to_comparison_row,
     run_traditional_ml_baselines,
@@ -18,6 +23,9 @@ from src.evaluation.plots import (
 )
 
 __all__ = [
+    "apply_prior_calibration",
+    "compute_train_priors",
+    "tune_prior_calibration",
     "compute_classification_metrics",
     "compute_per_subject_metrics",
     "format_metrics_summary",

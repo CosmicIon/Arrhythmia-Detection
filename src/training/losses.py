@@ -77,6 +77,32 @@ class FocalLoss(nn.Module):
         return focal
 
 
+class LogitAdjustmentLoss(nn.Module):
+    """Logit Adjustment loss (Menon et al., ICLR 2021) for long-tail classification.
+
+    Shifts training logits by `tau * log(class_prior)` so rare classes receive
+    larger margin separation without unstable early gradient scaling.
+    """
+
+    def __init__(
+        self,
+        train_priors: torch.Tensor,
+        tau: float = 0.75,
+        label_smoothing: float = 0.0,
+    ) -> None:
+        super().__init__()
+        log_priors = torch.log(torch.clamp(train_priors.float(), min=1e-8))
+        self.register_buffer("log_priors", log_priors)
+        self.tau = float(tau)
+        self.label_smoothing = float(label_smoothing)
+
+    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        adjusted_logits = logits + self.tau * self.log_priors.to(logits.device).unsqueeze(0)
+        return F.cross_entropy(
+            adjusted_logits, targets, label_smoothing=self.label_smoothing
+        )
+
+
 def build_loss_fn(
     train_labels: np.ndarray,
     num_classes: int,
@@ -84,15 +110,30 @@ def build_loss_fn(
     device: torch.device,
 ) -> tuple[nn.Module, Optional[torch.Tensor]]:
     """Build loss criterion and optional class weight tensor according to imbalance strategy."""
-    strategy = str(imbalance_cfg.get("strategy", "focal")).lower()
+    strategy = str(imbalance_cfg.get("strategy", "logit_adjust")).lower()
     weight_mode = str(imbalance_cfg.get("weight_mode", "inverse_sqrt"))
     max_weight = float(imbalance_cfg.get("max_class_weight", 3.0))
     focal_gamma = float(imbalance_cfg.get("focal_gamma", 2.0))
+    logit_adjust_tau = float(imbalance_cfg.get("logit_adjust_tau", 0.75))
     label_smoothing = float(imbalance_cfg.get("label_smoothing", 0.0))
     beta = float(imbalance_cfg.get("effective_num_beta", 0.9999))
 
     if strategy in ("none", "weighted_sampler"):
         return nn.CrossEntropyLoss(label_smoothing=label_smoothing), None
+
+    if strategy == "logit_adjust":
+        counts = np.bincount(
+            np.asarray(train_labels, dtype=np.int64), minlength=num_classes
+        ).astype(np.float64)
+        priors = torch.tensor(
+            np.maximum(counts, 1.0) / max(1.0, counts.sum()), dtype=torch.float32
+        )
+        return (
+            LogitAdjustmentLoss(
+                train_priors=priors, tau=logit_adjust_tau, label_smoothing=label_smoothing
+            ).to(device),
+            None,
+        )
 
     if strategy == "weighted_ce":
         w = compute_class_weights(
@@ -125,5 +166,5 @@ def build_loss_fn(
 
     raise ValueError(
         f"Unknown imbalance strategy {strategy!r}. "
-        "Choose from 'none', 'weighted_ce', 'weighted_sampler', 'focal', 'effective_num', 'combined'."
+        "Choose from 'none', 'logit_adjust', 'weighted_ce', 'weighted_sampler', 'focal', 'effective_num', 'combined'."
     )
