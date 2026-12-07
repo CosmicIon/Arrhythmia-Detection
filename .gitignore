@@ -8,14 +8,14 @@ __pycache__/
 .ipynb_checkpoints/
 
 # Data & Large Binary Archives (raw MIT-BIH zip/extracted files & cached arrays)
-data/
+/data/
 *.zip
 *.npy
 *.npz
 *.mmap
 
 # Generated Outputs (local runs; Kaggle saves to /kaggle/working/arrhythmia_project/)
-outputs/
+/outputs/
 *.pt
 *.pth
 *.ckpt
