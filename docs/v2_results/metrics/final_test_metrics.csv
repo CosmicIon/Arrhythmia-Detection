@@ -1,0 +1,2 @@
+experiment,model,split,accuracy,balanced_accuracy,macro_precision,macro_recall,macro_f1,weighted_f1,mcc,macro_pr_auc,N_support,N_f1,N_recall,N_precision,S_support,S_f1,S_recall,S_precision,V_support,V_f1,V_recall,V_precision,F_support,F_f1,F_recall,F_precision,Q_support,Q_f1,Q_recall,Q_precision
+E6_TEST,E6,test,0.8483,0.6074,0.5154,0.6074,0.5386,0.8669,0.6078,0.6071,14184,0.9073,0.8689,0.9492,510,0.2997,0.3471,0.2638,883,0.669,0.957,0.5143,12,0.0045,0.0833,0.0023,1806,0.8127,0.7807,0.8474

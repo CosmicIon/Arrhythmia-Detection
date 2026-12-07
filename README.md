@@ -66,25 +66,24 @@ Physiological Features (37) ─► PhysiologicalFeatureMLP ──►  64-dim ─
 
 ---
 
-## 6. Measured V1 Kaggle Results & V2 Improvements
+## 6. Measured Kaggle Results (V1 vs. V2)
 
-Full V1 experimental tables, confusion matrix breakdown, per-subject metrics, and plots are archived in [EXPERIMENT_REPORT.md](file:///d:/CODING/github/Arrhythmia-Detection/EXPERIMENT_REPORT.md) and [docs/v1_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results).
+Full tables, confusion matrices, per-subject breakdowns, and plots are archived in [EXPERIMENT_REPORT.md](file:///d:/CODING/github/Arrhythmia-Detection/EXPERIMENT_REPORT.md), [docs/v1_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results), and [docs/v2_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v2_results).
 
-### V1 Measured Validation & Held-Out Test Summary (Tesla T4 GPU)
-- **Best Validation Model:** `E6_gated` (`3-Branch Gated Fusion`) outperformed every single-branch and 2-branch model:
-  - `E1_RandomForest`: Val Macro-F1 `0.3529` (Acc `0.8440`, Bal.Acc `0.3608`)
-  - `E2` (1D ResNet+SE): Val Macro-F1 `0.3032` (Acc `0.8038`, Bal.Acc `0.3689`)
-  - `E3` (2D ResNet CWT): Val Macro-F1 `0.2241` (Acc `0.6352`, Bal.Acc `0.3432`)
-  - `E4` (Physiological MLP): Val Macro-F1 `0.2607` (Acc `0.7622`, Bal.Acc `0.3450`)
-  - `E5` (2-Branch 1D+2D): Val Macro-F1 `0.2505` (Acc `0.6654`, Bal.Acc `0.2831`)
-  - `E6` (`concat`): Val Macro-F1 `0.3466` (Acc `0.7307`, Bal.Acc `0.4001`)
-  - **`E6_gated` (`gated`):** **Val Macro-F1 `0.3882`** (Acc `0.8305`, Bal.Acc `0.4224`, MCC `0.3392`, `V_F1 = 0.8015`)
-- **Held-Out Test (`E6_gated`, `n = 17,395`, 7 unseen subjects):**
-  - Accuracy `0.7773` | Balanced Accuracy `0.5877` | **Macro-F1 `0.5543`** | Weighted-F1 `0.8386` | **MCC `0.5499`**
-  - Per-class F1: **`Q = 0.9267`** (`n=1,806`), **`N = 0.8554`** (`n=14,184`), **`V = 0.7407`** (`n=883`), **`S = 0.2490`** (`n=510`), `F = 0.0000` (`n=12`).
-
-### V2 Improvements Applied (Pending V2 Kaggle Run)
-Based on V1 error analysis (`train_loss=0.015` vs `val_loss=4.17` patient overfitting, `2,080` `N→F` false positives, and `744` `N→S` AFib false positives), V2 updates [config.yaml](file:///d:/CODING/github/Arrhythmia-Detection/configs/config.yaml), [handcrafted.py](file:///d:/CODING/github/Arrhythmia-Detection/src/features/handcrafted.py), [losses.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/losses.py), [datasets.py](file:///d:/CODING/github/Arrhythmia-Detection/src/data/datasets.py), and [train.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/train.py) with Focal Loss + label smoothing (`0.05`), stronger `weight_decay` (`5e-3`) + dropout (`0.35–0.45`), `lr=4e-4`, causal RR-variability features (`local_rr_std`, `local_rr_rmssd`, `prev_rr_zscore`), wider `0.5–55 Hz` bandpass for pacemaker spikes, and `gated` fusion as default.
+### V2 Validation & Held-Out Test Summary (Tesla T4 GPU)
+- **Best Validation Model (`E6` = 3-Branch Gated Fusion)** outperformed every single-branch and 2-branch model:
+  - `E3` (2D ResNet CWT): Val Macro-F1 `0.2111` (Acc `0.6148`, Bal.Acc `0.3416`)
+  - `E5` (2-Branch 1D+2D): Val Macro-F1 `0.2652` (Acc `0.8062`, Bal.Acc `0.2913`)
+  - `E2` (1D ResNet+SE): Val Macro-F1 `0.2757` (Acc `0.7998`, Bal.Acc `0.3229`)
+  - `E4` (Physiological MLP): Val Macro-F1 `0.3137` (Acc `0.8172`, Bal.Acc `0.3557`)
+  - `E1_RandomForest`: Val Macro-F1 `0.3412` (Acc `0.8451`, Bal.Acc `0.3514`)
+  - `E6_attention`: Val Macro-F1 `0.4507` (Acc `0.8647`, Bal.Acc `0.4389`)
+  - `E6_concat`: Val Macro-F1 `0.5143` (Acc `0.8816`, Bal.Acc `0.5259`)
+  - **`E6` (`gated`):** **Val Macro-F1 `0.5827`** (up from V1 `0.3882`), **Acc `0.9265`** (V1 `0.8305`), **Bal.Acc `0.5357`**, **MCC `0.7373`** (V1 `0.3392`), `V_F1 = 0.8273`, `Q_F1 = 0.7326` (V1 `0.1120`), `S_F1 = 0.3176` (V1 `0.0997`).
+- **Held-Out Test (`E6`, `n = 17,395`, 7 unseen subjects):**
+  - Accuracy **`0.8483`** (V1 `0.7773`) | Balanced Accuracy **`0.6074`** (V1 `0.5877`) | Macro-F1 `0.5386` (V1 `0.5543`) | Weighted-F1 **`0.8669`** (V1 `0.8386`) | **MCC `0.6078`** (V1 `0.5499`) | Macro PR-AUC **`0.6071`** (V1 `0.5831`)
+  - Per-class F1: **`N = 0.9073`** (`n=14,184`), **`Q = 0.8127`** (`n=1,806`), **`V = 0.6690`** (`n=883`), **`S = 0.2997`** (`n=510`), `F = 0.0045` (`n=12`).
+  - `N → F` false positives dropped 79% (`2,080 → 430`) and `N → S` dropped 36% (`744 → 474`), lifting unseen AFib/LBBB subject accuracies (`210`: `65.1% → 93.6%`, `111`: `66.9% → 87.1%`, `203`: `53.6% → 63.5%`).
 
 ---
 

@@ -78,7 +78,7 @@ Full CSVs: [final_test_metrics.csv](file:///d:/CODING/github/Arrhythmia-Detectio
 
 ---
 
-## 4. V2 Improvements Applied to Codebase
+## 4. V2 Improvements Applied & Measured Results
 
 To directly address the V1 failure modes without introducing any data leakage:
 1. **Loss & calibration ([losses.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/losses.py), [config.yaml](file:///d:/CODING/github/Arrhythmia-Detection/configs/config.yaml)):** Switched default strategy to **Focal Loss (`gamma=2.0`) with `label_smoothing=0.05`** (and lowered `max_class_weight` cap from `10.0` to `3.0`), curbing overconfident logits and `N → F` over-prediction.
@@ -86,4 +86,49 @@ To directly address the V1 failure modes without introducing any data leakage:
 3. **AFib-aware causal RR-variability features ([handcrafted.py](file:///d:/CODING/github/Arrhythmia-Detection/src/features/handcrafted.py)):** Added `local_rr_std_sec`, `local_rr_rmssd_sec`, and `prev_rr_zscore` (bringing total features from `37` to `40`, all strictly causal) so the MLP can separate irregular AFib `N` beats from premature `S` beats.
 4. **Pacemaker spike bandwidth & safe caching ([config.yaml](file:///d:/CODING/github/Arrhythmia-Detection/configs/config.yaml), [segmentation.py](file:///d:/CODING/github/Arrhythmia-Detection/src/data/segmentation.py), [cwt.py](file:///d:/CODING/github/Arrhythmia-Detection/src/features/cwt.py), [train.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/train.py)):** Raised bandpass `highcut_hz` (`40 → 55 Hz`) and CWT `max_freq_hz` (`45 → 50 Hz`), keyed cache filenames by filter cutoffs, set `E6_gated` (`fusion.mode: "gated"`) as default, and guarded checkpoint resumption against architecture shape mismatches.
 
-*Note: V2 numbers will be added after re-running [kaggle_full_pipeline.ipynb](file:///d:/CODING/github/Arrhythmia-Detection/notebooks/kaggle_full_pipeline.ipynb) on Kaggle GPU.*
+---
+
+## 5. V2 Measured Results (Kaggle Tesla T4 GPU)
+
+Full CSVs & plots: [docs/v2_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v2_results), [val_experiment_comparison.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v2_results/metrics/val_experiment_comparison.csv), [final_test_metrics.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v2_results/metrics/final_test_metrics.csv), [E6_test_per_subject.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v2_results/metrics/E6_test_per_subject.csv).
+
+### V2 Validation Comparison (`n = 15,791`, 7 unseen subjects)
+
+| Experiment | Model | Acc | Bal. Acc | Macro-F1 | Weighted-F1 | MCC | Macro PR-AUC | N F1 | S F1 | V F1 | F F1 | Q F1 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `E1_RandomForest` | Random Forest (`balanced_subsample`) | 0.8451 | 0.3514 | 0.3412 | 0.7814 | 0.3354 | 0.5567 | 0.9139 | 0.0155 | 0.7754 | 0.0000 | 0.0010 |
+| `E1_LogisticRegression` | Logistic Regression (`balanced`) | 0.6917 | 0.3844 | 0.3358 | 0.7007 | 0.0903 | 0.3335 | 0.8173 | 0.1521 | 0.7059 | 0.0010 | 0.0028 |
+| `E1_LinearSVM` | Linear SVM (`balanced`) | 0.8258 | 0.3478 | 0.3195 | 0.7680 | 0.2488 | — | 0.9035 | 0.0619 | 0.6322 | 0.0000 | 0.0000 |
+| `E2` | 1D ResNet+SE (Raw ECG) | 0.7998 | 0.3229 | 0.2757 | 0.7486 | 0.1420 | 0.3079 | 0.8876 | 0.0088 | 0.4643 | 0.0179 | 0.0000 |
+| `E3` | 2D ResNet (CWT Scalogram) | 0.6148 | 0.3416 | 0.2111 | 0.6723 | 0.2249 | 0.3407 | 0.8031 | 0.0131 | 0.2260 | 0.0000 | 0.0134 |
+| `E4` | Physiological Feature MLP | 0.8172 | 0.3557 | 0.3137 | 0.7627 | 0.2306 | 0.3390 | 0.8981 | 0.0643 | 0.6060 | 0.0000 | 0.0000 |
+| `E5` | 2-Branch Fusion (1D + 2D) | 0.8062 | 0.2913 | 0.2652 | 0.7568 | 0.1828 | 0.2838 | 0.9005 | 0.0354 | 0.3898 | 0.0000 | 0.0000 |
+| **`E6`** | **3-Branch Fusion (`gated`)** | **0.9265** | **0.5357** | **0.5827** | **0.9187** | **0.7373** | **0.5648** | **0.9590** | **0.3176** | **0.8273** | 0.0769 | **0.7326** |
+| `E6_concat` | 3-Branch Fusion (`concat`) | 0.8816 | 0.5259 | 0.5143 | 0.8681 | 0.5674 | 0.5358 | 0.9329 | 0.2256 | 0.6891 | **0.1714** | 0.5523 |
+| `E6_attention` | 3-Branch Fusion (`attention`) | 0.8647 | 0.4389 | 0.4507 | 0.8323 | 0.4654 | 0.4877 | 0.9247 | 0.1838 | 0.7904 | 0.0476 | 0.3068 |
+
+### V2 Held-Out Test Evaluation (`E6` = `E6_gated`, `n = 17,395`)
+
+- **Overall Test (`n = 17,395`):** Accuracy = **`0.8483`** | Balanced Accuracy = **`0.6074`** | Macro-F1 = `0.5386` | Weighted-F1 = **`0.8669`** | **MCC = `0.6078`** | Macro PR-AUC = **`0.6071`**
+- **Per-Class Test Metrics:**
+  - `N` (`n=14,184`): P=`0.9492`, R=`0.8689`, **F1=`0.9073`** *(up from `0.8554` in V1)*
+  - `S` (`n=510`): P=`0.2638`, R=`0.3471`, **F1=`0.2997`** *(up from `0.2490` in V1)*
+  - `V` (`n=883`): P=`0.5143`, R=`0.9570`, **F1=`0.6690`**
+  - `F` (`n=12`): P=`0.0023`, R=`0.0833`, **F1=`0.0045`**
+  - `Q` (`n=1,806`): P=`0.8474`, R=`0.7807`, **F1=`0.8127`**
+
+### V2 Test Confusion Matrix (`rows = True N, S, V, F, Q`, `cols = Pred N, S, V, F, Q`)
+```text
+[[12324   474   702   430   254]
+ [  259   177    72     2     0]
+ [   17    20   845     1     0]
+ [    6     0     5     1     0]
+ [  377     0    19     0  1410]]
+```
+
+### V1 → V2 Key Takeaways
+1. **Validation Macro-F1 jumped from `0.3882` to `0.5827`** (`+0.1945`), **Accuracy from `0.8305` to `0.9265`**, and **MCC from `0.3392` to `0.7373`** (with best `val_loss` dropping from `1.75–4.17` to `0.3547` at epoch 16).
+2. **All three 3-branch fusion models (`0.5827`, `0.5143`, `0.4507`) decisively outperformed every single-branch and 2-branch model (`0.2111–0.3412`)**, validating the multi-view architecture.
+3. **Test `N → F` false positives dropped 79%** (`2,080 → 430`) and **`N → S` dropped 36%** (`744 → 474`), lifting unseen AFib/LBBB subject accuracies dramatically (`210`: `65.1% → 93.6%`, `111`: `66.9% → 87.1%`, `203`: `53.6% → 63.5%`).
+4. **Remaining limitation:** `F` (`12` test beats, `0.07%` support) remains under-represented for reliable 5-class F1 averaging (`N, S, V, Q` average `0.6722` F1 on test), and `S` (`0.2997` F1) remains challenging on irregular AFib records (`203`).
+

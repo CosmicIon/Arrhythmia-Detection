@@ -1,0 +1,5 @@
+experiment,model,split,accuracy,balanced_accuracy,macro_precision,macro_recall,macro_f1,weighted_f1,mcc,macro_pr_auc,N_support,N_f1,N_recall,N_precision,S_support,S_f1,S_recall,S_precision,V_support,V_f1,V_recall,V_precision,F_support,F_f1,F_recall,F_precision,Q_support,Q_f1,Q_recall,Q_precision
+E2_imb_none,1D ResNet (none),val,0.8272,0.2704,0.3517,0.2704,0.2577,0.7642,0.2097,0.3708,13024,0.9094,0.9869,0.8433,125,0.0,0.0,0.0,559,0.3713,0.3614,0.3819,16,0.0,0.0,0.0,2067,0.0077,0.0039,0.5333
+E2_imb_weighted_ce,1D ResNet (weighted_ce),val,0.8151,0.3141,0.3227,0.3141,0.3061,0.759,0.1796,0.4027,13024,0.8975,0.9651,0.8387,125,0.0058,0.008,0.0046,559,0.5273,0.5349,0.52,16,0.1,0.0625,0.25,2067,0.0,0.0,0.0
+E2_imb_weighted_sampler,1D ResNet (weighted_sampler),val,0.7574,0.3462,0.3429,0.3462,0.2438,0.7507,0.2947,0.2849,13024,0.8986,0.8841,0.9137,125,0.0,0.0,0.0,559,0.2347,0.78,0.1381,16,0.0769,0.0625,0.1,2067,0.0086,0.0044,0.5625
+E2_imb_focal,1D ResNet (focal),val,0.7998,0.3229,0.253,0.3229,0.2757,0.7486,0.142,0.3079,13024,0.8876,0.9465,0.8356,125,0.0088,0.008,0.0098,559,0.4643,0.5349,0.4102,16,0.0179,0.125,0.0096,2067,0.0,0.0,0.0
