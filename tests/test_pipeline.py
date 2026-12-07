@@ -193,7 +193,7 @@ def test_pytorch_models_losses_and_aligned_dataset():
     }
     raw = np.random.randn(8, 2, 252).astype(np.float32)
     cwt = np.abs(np.random.randn(8, 2, 32, 126)).astype(np.float32)
-    feat = np.random.randn(8, 37).astype(np.float32)
+    feat = np.random.randn(8, 40).astype(np.float32)
     labels = np.array([0, 0, 0, 1, 2, 3, 4, 0], dtype=np.int64)
 
     ds = MultiViewECGDataset(
@@ -203,12 +203,12 @@ def test_pytorch_models_losses_and_aligned_dataset():
         cwt_scalograms=cwt,
         handcrafted_features=feat,
         augment=True,
-        aug_cfg={"prob": 1.0, "amplitude_scale_range": [0.9, 1.1], "max_time_shift_samples": 4},
+        aug_cfg={"prob": 1.0, "amplitude_scale_range": [0.9, 1.1], "max_time_shift_samples": 4, "baseline_offset_std": 0.05},
     )
     item = ds[0]
     assert item["raw"].shape == (2, 252)
     assert item["cwt"].shape == (2, 32, 126)
-    assert item["features"].shape == (37,)
+    assert item["features"].shape == (40,)
     assert int(item["sample_idx"]) == 0
 
     batch = {
@@ -218,7 +218,7 @@ def test_pytorch_models_losses_and_aligned_dataset():
     }
 
     for exp in ("E2", "E3", "E4", "E5", "E6"):
-        model = build_model_from_config(exp, cfg, num_handcrafted_features=37, num_classes=5)
+        model = build_model_from_config(exp, cfg, num_handcrafted_features=40, num_classes=5)
         out = model(batch)
         assert out.shape == (8, 5)
         assert torch.all(torch.isfinite(out))
@@ -226,17 +226,17 @@ def test_pytorch_models_losses_and_aligned_dataset():
     # Test gated and attention fusion modes
     for mode in ("gated", "attention"):
         cfg["models"]["fusion"]["mode"] = mode
-        model = build_model_from_config("E6", cfg, num_handcrafted_features=37, num_classes=5)
+        model = build_model_from_config("E6", cfg, num_handcrafted_features=40, num_classes=5)
         logits, details = model(batch, return_details=True)
         assert logits.shape == (8, 5)
         assert "fused_embedding" in details
 
-    # Test class weights & loss functions
-    w = compute_class_weights(labels, num_classes=5, mode="inverse_sqrt", max_weight=10.0)
+    # Test class weights & loss functions (with label smoothing)
+    w = compute_class_weights(labels, num_classes=5, mode="inverse_sqrt", max_weight=3.0)
     assert w.shape == (5,)
-    assert torch.all(w <= 10.0)
+    assert torch.all(w <= 3.0)
     for strat in ("none", "weighted_ce", "focal", "effective_num", "combined"):
-        crit, _ = build_loss_fn(labels, 5, {"strategy": strat}, torch.device("cpu"))
+        crit, _ = build_loss_fn(labels, 5, {"strategy": strat, "label_smoothing": 0.05}, torch.device("cpu"))
         loss = crit(logits, torch.from_numpy(labels))
         assert torch.isfinite(loss)
 

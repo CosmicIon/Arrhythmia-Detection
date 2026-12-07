@@ -5,7 +5,11 @@ Feature Documentation:
   * `prev_rr_sec`: Time elapsed since the immediately preceding heartbeat annotation.
   * `local_mean_rr_sec`: Causal rolling mean of up to `local_rr_window` prior RR intervals
     within the same recording (captures local baseline heart rate).
+  * `local_rr_std_sec`: Causal rolling standard deviation of prior RR intervals (distinguishes
+    irregular rhythms like AFib from isolated premature beats).
+  * `local_rr_rmssd_sec`: Causal rolling RMSSD of consecutive prior RR differences.
   * `prev_rr_ratio`: `prev_rr_sec / local_mean_rr_sec` (< 1 indicates premature beat).
+  * `prev_rr_zscore`: `(prev_rr_sec - local_mean_rr_sec) / (local_rr_std_sec + 0.05)` (clipped).
   * `inst_hr_bpm`: `60.0 / clip(prev_rr_sec, 0.2, 3.0)`.
   * Offline-only future-beat features (omitted when `causal_only=True`):
     - `next_rr_sec`: Time to the immediately following heartbeat annotation.
@@ -33,7 +37,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -47,7 +51,10 @@ def get_handcrafted_feature_names(causal_only: bool = False) -> List[str]:
     rr_names = [
         "prev_rr_sec",
         "local_mean_rr_sec",
+        "local_rr_std_sec",
+        "local_rr_rmssd_sec",
         "prev_rr_ratio",
+        "prev_rr_zscore",
         "inst_hr_bpm",
     ]
     if not causal_only:
@@ -74,18 +81,29 @@ def get_handcrafted_feature_names(causal_only: bool = False) -> List[str]:
     return rr_names + morph_names + cross_names
 
 
-def _compute_local_causal_mean_rr(
+def _compute_local_causal_rr_stats(
     metadata: pd.DataFrame,
     window_beats: int = 10,
-) -> np.ndarray:
-    """Compute causal rolling mean of prev_rr_sec strictly within each recording."""
-    local_mean = np.zeros(len(metadata), dtype=np.float32)
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Compute causal rolling RR mean, std, and RMSSD strictly within each recording."""
+    n = len(metadata)
+    local_mean = np.zeros(n, dtype=np.float32)
+    local_std = np.zeros(n, dtype=np.float32)
+    local_rmssd = np.zeros(n, dtype=np.float32)
+
     for _, grp in metadata.groupby("record_id", sort=False):
         idxs = grp.index.to_numpy()
-        rr = grp["prev_rr_sec"].to_numpy(dtype=np.float64)
-        s = pd.Series(rr).rolling(window=window_beats, min_periods=1).mean().to_numpy()
-        local_mean[idxs] = np.maximum(s, 0.1).astype(np.float32)
-    return local_mean
+        rr = np.clip(grp["prev_rr_sec"].to_numpy(dtype=np.float64), 0.15, 5.0)
+        s = pd.Series(rr)
+        m = s.rolling(window=window_beats, min_periods=1).mean().to_numpy()
+        sd = s.rolling(window=window_beats, min_periods=2).std(ddof=0).fillna(0.0).to_numpy()
+        diff_sq = pd.Series(np.diff(rr, prepend=rr[0]) ** 2)
+        rmssd = np.sqrt(diff_sq.rolling(window=window_beats, min_periods=1).mean().to_numpy())
+
+        local_mean[idxs] = np.maximum(m, 0.1).astype(np.float32)
+        local_std[idxs] = np.clip(sd, 0.0, 2.0).astype(np.float32)
+        local_rmssd[idxs] = np.clip(rmssd, 0.0, 2.0).astype(np.float32)
+    return local_mean, local_std, local_rmssd
 
 
 def extract_handcrafted_features(
@@ -111,11 +129,22 @@ def extract_handcrafted_features(
     meta_reset = metadata.reset_index(drop=True)
     prev_rr = np.clip(meta_reset["prev_rr_sec"].to_numpy(dtype=np.float32), 0.15, 5.0)
     next_rr = np.clip(meta_reset["next_rr_sec"].to_numpy(dtype=np.float32), 0.15, 5.0)
-    local_mean_rr = _compute_local_causal_mean_rr(meta_reset, window_beats=local_rr_window)
+    local_mean_rr, local_rr_std, local_rr_rmssd = _compute_local_causal_rr_stats(
+        meta_reset, window_beats=local_rr_window
+    )
     prev_rr_ratio = prev_rr / (local_mean_rr + EPS)
+    prev_rr_zscore = np.clip((prev_rr - local_mean_rr) / (local_rr_std + 0.05), -10.0, 10.0)
     inst_hr_bpm = 60.0 / np.clip(prev_rr, 0.2, 3.0)
 
-    rr_cols = [prev_rr, local_mean_rr, prev_rr_ratio, inst_hr_bpm]
+    rr_cols = [
+        prev_rr,
+        local_mean_rr,
+        local_rr_std,
+        local_rr_rmssd,
+        prev_rr_ratio,
+        prev_rr_zscore,
+        inst_hr_bpm,
+    ]
     if not causal_only:
         next_rr_ratio = next_rr / (local_mean_rr + EPS)
         rr_diff = next_rr - prev_rr

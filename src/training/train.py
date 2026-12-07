@@ -228,26 +228,36 @@ def train_model(
     history: List[Dict[str, Any]] = []
 
     if resume and last_ckpt_path.is_file():
-        ckpt = load_checkpoint(
-            last_ckpt_path,
-            model=model,
-            optimizer=optimizer,
-            scheduler=scheduler,
-            scaler=scaler,
-            map_location=device,
-            restore_rng=True,
-        )
-        start_epoch = int(ckpt["epoch"]) + 1
-        best_val_f1 = float(ckpt.get("best_metric", -1.0))
-        history = list(ckpt.get("history", []))
-        if history:
-            best_row = max(history, key=lambda r: r.get("val_macro_f1", -1.0))
-            best_epoch = int(best_row["epoch"])
-        if verbose:
-            print(
-                f"[{experiment_tag}] Resumed from epoch {start_epoch - 1} "
-                f"(best val macro-F1={best_val_f1:.4f} at epoch {best_epoch})"
+        try:
+            ckpt = load_checkpoint(
+                last_ckpt_path,
+                model=model,
+                optimizer=optimizer,
+                scheduler=scheduler,
+                scaler=scaler,
+                map_location=device,
+                restore_rng=True,
             )
+            start_epoch = int(ckpt["epoch"]) + 1
+            best_val_f1 = float(ckpt.get("best_metric", -1.0))
+            history = list(ckpt.get("history", []))
+            if history:
+                best_row = max(history, key=lambda r: r.get("val_macro_f1", -1.0))
+                best_epoch = int(best_row["epoch"])
+            if verbose:
+                print(
+                    f"[{experiment_tag}] Resumed from epoch {start_epoch - 1} "
+                    f"(best val macro-F1={best_val_f1:.4f} at epoch {best_epoch})"
+                )
+        except RuntimeError as exc:
+            if verbose:
+                print(
+                    f"[{experiment_tag}] Ignoring incompatible checkpoint ({exc}); starting fresh."
+                )
+            start_epoch = 1
+            best_val_f1 = -1.0
+            best_epoch = 0
+            history = []
 
     if verbose and start_epoch <= epochs:
         w_str = (

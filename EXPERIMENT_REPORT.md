@@ -1,0 +1,89 @@
+# Experiment Report — Multi-View ECG Arrhythmia Classification
+
+This report records the **actual measured Kaggle GPU results (V1 Baseline)** from `arrhythmia_project_artifacts.zip`, diagnoses observed failure modes, and documents the **V2 pipeline improvements** applied to the codebase for the next benchmark run.
+
+---
+
+## 1. Execution Environment & Dataset Partition (V1)
+
+- **Compute Environment:** Kaggle Notebook, NVIDIA Tesla T4 (`14.56 GB` VRAM), 4 CPUs, PyTorch `2.11.0+cu130` (AMP enabled), `wfdb 6.1.0`, `PyWavelets 1.8.0`.
+- **Dataset Validation:** All 48 official MIT-BIH recordings verified (`0` unknown annotation symbols; `3,153` non-beat annotations excluded; `42` boundary beats excluded; **`109,452` segmented 2-channel beats** of shape `(2, 252)` at `360 Hz`).
+- **Patient-Independent Split (`seed=42`, `201` & `202` grouped as `201_202`):**
+
+| Split | Subjects | Records | Total Beats | N | S | V | F | Q |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Train** | 33 | 34 | 76,266 | 63,386 (83.11%) | 2,146 (2.81%) | 5,793 (7.60%) | 774 (1.01%) | 4,167 (5.46%) |
+| **Val** | 7 | 7 | 15,791 | 13,024 (82.48%) | 125 (0.79%) | 559 (3.54%) | 16 (0.10%) | 2,067 (13.09%) |
+| **Test** | 7 | 7 | 17,395 | 14,184 (81.54%) | 510 (2.93%) | 883 (5.08%) | 12 (0.07%) | 1,806 (10.38%) |
+
+- **Known dataset support limitation:** Every AAMI class is represented by at least 2 independent subjects in every split, but `F` has low beat support (`16` in val, `12` in test), and `Q` in validation comes `99.8%` from a single paced subject (`104`, leads `V5/V2`).
+
+---
+
+## 2. V1 Measured Validation Results (`E1`–`E6` & Ablations)
+
+Full CSV: [val_experiment_comparison.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results/metrics/val_experiment_comparison.csv)
+
+| Experiment | Model | Acc | Bal. Acc | Macro-F1 | Weighted-F1 | MCC | Macro PR-AUC | N F1 | S F1 | V F1 | F F1 | Q F1 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `E1_RandomForest` | Random Forest (`balanced_subsample`) | 0.8440 | 0.3608 | 0.3529 | 0.7810 | 0.3302 | 0.5489 | 0.9132 | 0.0896 | 0.7609 | 0.0000 | 0.0010 |
+| `E1_LogisticRegression` | Logistic Regression (`balanced`) | 0.7040 | 0.3768 | 0.3143 | 0.7067 | 0.0975 | 0.3189 | 0.8281 | 0.1009 | 0.6394 | 0.0013 | 0.0019 |
+| `E1_LinearSVM` | Linear SVM (`balanced`) | 0.8222 | 0.3451 | 0.3136 | 0.7651 | 0.2338 | — | 0.9017 | 0.0807 | 0.5858 | 0.0000 | 0.0000 |
+| `E2` | 1D ResNet+SE (Raw ECG) | 0.8038 | 0.3689 | 0.3032 | 0.7518 | 0.1840 | 0.2823 | 0.8893 | 0.0074 | 0.5140 | 0.1053 | 0.0000 |
+| `E3` | 2D ResNet (CWT Scalogram) | 0.6352 | 0.3432 | 0.2241 | 0.6827 | 0.2210 | 0.2882 | 0.8197 | 0.0309 | 0.1738 | 0.0952 | 0.0010 |
+| `E4` | Physiological Feature MLP | 0.7622 | 0.3450 | 0.2607 | 0.7281 | 0.1441 | 0.3742 | 0.8657 | 0.0526 | 0.3843 | 0.0000 | 0.0010 |
+| `E5` | 2-Branch Fusion (1D + 2D) | 0.6654 | 0.2831 | 0.2505 | 0.6827 | 0.0778 | 0.3220 | 0.8126 | 0.1088 | 0.3304 | 0.0008 | 0.0000 |
+| `E6` | 3-Branch Fusion (`concat`) | 0.7307 | 0.4001 | 0.3466 | 0.7388 | 0.1768 | 0.4234 | 0.8433 | 0.0652 | 0.6779 | 0.0035 | 0.1432 |
+| **`E6_gated`** | **3-Branch Fusion (`gated`)** | **0.8305** | **0.4224** | **0.3882** | **0.7989** | **0.3392** | **0.4398** | **0.9155** | 0.0997 | **0.8015** | 0.0122 | 0.1120 |
+| `E6_attention` | 3-Branch Fusion (`attention`) | 0.6873 | 0.4131 | 0.3105 | 0.6913 | 0.0922 | 0.3712 | 0.8117 | **0.1565** | 0.5798 | 0.0046 | 0.0000 |
+
+### Imbalance Strategy Benchmark on `E2` (Validation)
+Full CSV: [imbalance_comparison.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results/metrics/imbalance_comparison.csv)
+
+| Strategy | Acc | Bal. Acc | Macro-F1 | Weighted-F1 | MCC | V Recall | F F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `none` | 0.8391 | 0.3413 | 0.3327 | 0.7777 | 0.2988 | 0.7120 | 0.0000 |
+| `weighted_ce` | 0.8038 | 0.3689 | 0.3032 | 0.7518 | 0.1840 | 0.7048 | 0.1053 |
+| `weighted_sampler` | 0.7117 | 0.3576 | 0.2547 | 0.7049 | 0.0649 | 0.4365 | 0.0083 |
+| **`focal`** | **0.8255** | **0.3806** | 0.3278 | 0.7666 | 0.2636 | **0.8122** | **0.1333** |
+
+---
+
+## 3. V1 Held-Out Test Evaluation (`E6_gated`, Untouched Until Selection)
+
+Full CSVs: [final_test_metrics.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results/metrics/final_test_metrics.csv) and [E6_gated_test_per_subject.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results/metrics/E6_gated_test_per_subject.csv)
+
+- **Overall Test (`n = 17,395`):** Accuracy = `0.7773` | Balanced Accuracy = `0.5877` | **Macro-F1 = `0.5543`** | Weighted-F1 = `0.8386` | **MCC = `0.5499`** | Macro PR-AUC = `0.5831`
+- **Per-Class Test Metrics:**
+  - `N` (`n=14,184`): P=`0.9612`, R=`0.7705`, **F1=`0.8554`**
+  - `S` (`n=510`): P=`0.1890`, R=`0.3647`, **F1=`0.2490`**
+  - `V` (`n=883`): P=`0.6190`, R=`0.9219`, **F1=`0.7407`**
+  - `F` (`n=12`): P=`0.0000`, R=`0.0000`, **F1=`0.0000`**
+  - `Q` (`n=1,806`): P=`0.9767`, R=`0.8815`, **F1=`0.9267`**
+
+### Test Confusion Matrix (`rows = True N, S, V, F, Q`, `cols = Pred N, S, V, F, Q`)
+```text
+[[10929   744   399  2080    32]
+ [  275   186    45     4     0]
+ [   10    52   814     1     6]
+ [    8     2     2     0     0]
+ [  148     0    55    11  1592]]
+```
+
+### Key Diagnostic Findings from V1
+1. **Multi-view gated fusion (`E6_gated`) clearly outperformed individual branches (`E2`, `E3`, `E4`) and 2-branch fusion (`E5`)**, raising validation Macro-F1 from `0.3032` (`E2`) / `0.2241` (`E3`) / `0.2607` (`E4`) to `0.3882` and achieving `0.5543` Macro-F1 (`0.9267` on `Q`, `0.7407` on `V`) on unseen test subjects.
+2. **Severe patient-level overfitting:** By epoch 25, `E6_gated` reached `train_loss = 0.0149` (`train_macro_f1 = 0.9780`) while `val_loss` diverged from `1.75` to `4.17`.
+3. **`2,080` `N → F` false positives on test:** Driven by overconfident `weighted_ce` boosting on `F` combined with unseen bundle-branch-block and AFib morphologies (`210`: 784, `111`: 682, `203`: 502, `118`: 110).
+4. **`744` `N → S` false positives on test:** Concentrated in unseen AFib patients (`203`: 442, `219`: 178, `210`: 92), where irregular R-R intervals mimic premature `S` timing.
+
+---
+
+## 4. V2 Improvements Applied to Codebase
+
+To directly address the V1 failure modes without introducing any data leakage:
+1. **Loss & calibration ([losses.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/losses.py), [config.yaml](file:///d:/CODING/github/Arrhythmia-Detection/configs/config.yaml)):** Switched default strategy to **Focal Loss (`gamma=2.0`) with `label_smoothing=0.05`** (and lowered `max_class_weight` cap from `10.0` to `3.0`), curbing overconfident logits and `N → F` over-prediction.
+2. **Patient-generalization regularization ([config.yaml](file:///d:/CODING/github/Arrhythmia-Detection/configs/config.yaml), [datasets.py](file:///d:/CODING/github/Arrhythmia-Detection/src/data/datasets.py)):** Increased `weight_decay` (`1e-4 → 5e-3`), lowered learning rate (`1e-3 → 4e-4`), raised dropout (`0.35` on encoders, `0.45` on fusion), strengthened consistent train-only augmentations (`prob=0.65`, scale `0.85–1.15`, shift `±8`), and added per-beat DC `baseline_offset_std=0.05` jitter.
+3. **AFib-aware causal RR-variability features ([handcrafted.py](file:///d:/CODING/github/Arrhythmia-Detection/src/features/handcrafted.py)):** Added `local_rr_std_sec`, `local_rr_rmssd_sec`, and `prev_rr_zscore` (bringing total features from `37` to `40`, all strictly causal) so the MLP can separate irregular AFib `N` beats from premature `S` beats.
+4. **Pacemaker spike bandwidth & safe caching ([config.yaml](file:///d:/CODING/github/Arrhythmia-Detection/configs/config.yaml), [segmentation.py](file:///d:/CODING/github/Arrhythmia-Detection/src/data/segmentation.py), [cwt.py](file:///d:/CODING/github/Arrhythmia-Detection/src/features/cwt.py), [train.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/train.py)):** Raised bandpass `highcut_hz` (`40 → 55 Hz`) and CWT `max_freq_hz` (`45 → 50 Hz`), keyed cache filenames by filter cutoffs, set `E6_gated` (`fusion.mode: "gated"`) as default, and guarded checkpoint resumption against architecture shape mismatches.
+
+*Note: V2 numbers will be added after re-running [kaggle_full_pipeline.ipynb](file:///d:/CODING/github/Arrhythmia-Detection/notebooks/kaggle_full_pipeline.ipynb) on Kaggle GPU.*

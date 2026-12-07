@@ -99,8 +99,11 @@ def segment_all_recordings(
     )
     label_to_idx = get_label_to_index(task_mode)
 
-    cache_win_path = cache_dir / f"raw_windows_{task_mode}_{total_samples}.npy" if cache_dir else None
-    cache_meta_path = cache_dir / f"beat_metadata_{task_mode}_{total_samples}.csv" if cache_dir else None
+    low_hz = str(filter_cfg.get("lowcut_hz", 0.5)).replace(".", "p")
+    high_hz = str(filter_cfg.get("highcut_hz", 55.0)).replace(".", "p")
+    bp_tag = f"bp{low_hz}_{high_hz}" if filter_cfg.get("enabled", True) else "raw"
+    cache_win_path = cache_dir / f"raw_windows_{task_mode}_{total_samples}_{bp_tag}.npy" if cache_dir else None
+    cache_meta_path = cache_dir / f"beat_metadata_{task_mode}_{total_samples}_{bp_tag}.csv" if cache_dir else None
 
     if (
         use_cache

@@ -45,22 +45,27 @@ def compute_class_weights(
 
 
 class FocalLoss(nn.Module):
-    """Multi-class Focal Loss operating on raw logits."""
+    """Multi-class Focal Loss operating on raw logits with optional label smoothing."""
 
     def __init__(
         self,
         gamma: float = 2.0,
         weight: Optional[torch.Tensor] = None,
+        label_smoothing: float = 0.0,
         reduction: str = "mean",
     ) -> None:
         super().__init__()
         self.gamma = gamma
+        self.label_smoothing = float(label_smoothing)
         self.register_buffer("weight", weight if weight is not None else None)
         self.reduction = reduction
 
     def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
-        ce_loss = F.cross_entropy(logits, targets, reduction="none")
-        pt = torch.exp(-ce_loss)
+        ce_loss = F.cross_entropy(
+            logits, targets, reduction="none", label_smoothing=self.label_smoothing
+        )
+        # True-class probability uses unsmoothed cross-entropy
+        pt = torch.exp(-F.cross_entropy(logits, targets, reduction="none"))
         focal = ((1.0 - pt) ** self.gamma) * ce_loss
         if self.weight is not None:
             alpha_t = self.weight.to(logits.device)[targets]
@@ -79,20 +84,21 @@ def build_loss_fn(
     device: torch.device,
 ) -> tuple[nn.Module, Optional[torch.Tensor]]:
     """Build loss criterion and optional class weight tensor according to imbalance strategy."""
-    strategy = str(imbalance_cfg.get("strategy", "weighted_ce")).lower()
+    strategy = str(imbalance_cfg.get("strategy", "focal")).lower()
     weight_mode = str(imbalance_cfg.get("weight_mode", "inverse_sqrt"))
-    max_weight = float(imbalance_cfg.get("max_class_weight", 10.0))
+    max_weight = float(imbalance_cfg.get("max_class_weight", 3.0))
     focal_gamma = float(imbalance_cfg.get("focal_gamma", 2.0))
+    label_smoothing = float(imbalance_cfg.get("label_smoothing", 0.0))
     beta = float(imbalance_cfg.get("effective_num_beta", 0.9999))
 
     if strategy in ("none", "weighted_sampler"):
-        return nn.CrossEntropyLoss(), None
+        return nn.CrossEntropyLoss(label_smoothing=label_smoothing), None
 
     if strategy == "weighted_ce":
         w = compute_class_weights(
             train_labels, num_classes=num_classes, mode=weight_mode, max_weight=max_weight
         ).to(device)
-        return nn.CrossEntropyLoss(weight=w), w
+        return nn.CrossEntropyLoss(weight=w, label_smoothing=label_smoothing), w
 
     if strategy == "effective_num":
         w = compute_class_weights(
@@ -102,16 +108,20 @@ def build_loss_fn(
             max_weight=max_weight,
             beta=beta,
         ).to(device)
-        return nn.CrossEntropyLoss(weight=w), w
+        return nn.CrossEntropyLoss(weight=w, label_smoothing=label_smoothing), w
 
     if strategy == "focal":
-        return FocalLoss(gamma=focal_gamma, weight=None).to(device), None
+        return FocalLoss(
+            gamma=focal_gamma, weight=None, label_smoothing=label_smoothing
+        ).to(device), None
 
     if strategy == "combined":
         w = compute_class_weights(
             train_labels, num_classes=num_classes, mode="inverse_sqrt", max_weight=max_weight
         ).to(device)
-        return FocalLoss(gamma=focal_gamma, weight=w).to(device), w
+        return FocalLoss(
+            gamma=focal_gamma, weight=w, label_smoothing=label_smoothing
+        ).to(device), w
 
     raise ValueError(
         f"Unknown imbalance strategy {strategy!r}. "

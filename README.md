@@ -53,35 +53,38 @@ Physiological Features (37) ─► PhysiologicalFeatureMLP ──►  64-dim ─
 
 - **Branch 1 — Time-Domain ECG ([cnn_1d.py](file:///d:/CODING/github/Arrhythmia-Detection/src/models/cnn_1d.py)):** 4-stage 1D ResNet with Squeeze-and-Excitation channel attention and dual Avg+Max pooling → `128`-dim embedding.
 - **Branch 2 — Time-Frequency CWT ([cwt.py](file:///d:/CODING/github/Arrhythmia-Detection/src/features/cwt.py), [cnn_2d.py](file:///d:/CODING/github/Arrhythmia-Detection/src/models/cnn_2d.py)):** Complex Morlet (`cmor1.5-1.0`) CWT across `32` log-spaced scales (`1–45 Hz`), downsampled to `126` time bins, stored as chunked `float16` memory-mapped arrays (`~1.64 GB` on disk, zero full-dataset RAM/VRAM loading) → compact 2D ResNet → `128`-dim embedding.
-- **Branch 3 — Handcrafted Physiological & Morphological Features ([handcrafted.py](file:///d:/CODING/github/Arrhythmia-Detection/src/features/handcrafted.py), [feature_mlp.py](file:///d:/CODING/github/Arrhythmia-Detection/src/models/feature_mlp.py)):** `37` documented RR-interval (`prev_rr`, `next_rr`, causal rolling `local_mean_rr`, `prev_rr_ratio`, `next_rr_ratio`, `rr_diff`, `inst_hr_bpm`), per-lead morphological (`r_amp`, `ptp_amp`, band energy ratios, skewness, excess kurtosis, heuristic QRS width, ZCR), and cross-lead features → LayerNorm MLP → `64`-dim embedding. Includes a `causal_only=True` toggle omitting future `next_rr` features.
-- **Feature Fusion ([fusion_model.py](file:///d:/CODING/github/Arrhythmia-Detection/src/models/fusion_model.py)):** Configurable `concat` (baseline 320-dim), `gated`, and `attention` fusion heads.
+- **Branch 3 — Handcrafted Physiological & Morphological Features ([handcrafted.py](file:///d:/CODING/github/Arrhythmia-Detection/src/features/handcrafted.py), [feature_mlp.py](file:///d:/CODING/github/Arrhythmia-Detection/src/models/feature_mlp.py)):** `40` documented RR-interval (`prev_rr`, `next_rr`, causal rolling `local_mean_rr`, `local_rr_std`, `local_rr_rmssd`, `prev_rr_ratio`, `prev_rr_zscore`, `next_rr_ratio`, `rr_diff`, `inst_hr_bpm`), per-lead morphological (`r_amp`, `ptp_amp`, band energy ratios, skewness, excess kurtosis, heuristic QRS width, ZCR), and cross-lead features → LayerNorm MLP → `64`-dim embedding. Includes a `causal_only=True` toggle omitting future `next_rr` features.
+- **Feature Fusion ([fusion_model.py](file:///d:/CODING/github/Arrhythmia-Detection/src/models/fusion_model.py)):** Configurable `gated` (V2 default, best in V1), `concat` (baseline 320-dim), and `attention` fusion heads.
 
 ---
 
 ## 5. Class Imbalance & Training Setup
 
-- **Loss & sampling options ([losses.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/losses.py), [sampling.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/sampling.py)):** Ordinary CE, clipped inverse/inverse-sqrt Class-Weighted CE (default, computed from `train_labels` only), partial `WeightedRandomSampler` (`power=0.5`), Effective Number of Samples, and Focal Loss.
-- **Consistent multi-view augmentation ([datasets.py](file:///d:/CODING/github/Arrhythmia-Detection/src/data/datasets.py)):** Train-only amplitude scaling (`0.9–1.1x`) and edge-padded temporal shifts (`±6` samples) applied synchronously to raw ECG and CWT scalograms, plus mild Gaussian noise (`std=0.02`).
-- **Optimization ([train.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/train.py)):** `AdamW`, cosine schedule with warmup (or `ReduceLROnPlateau`), mixed-precision AMP (`torch.amp`), gradient clipping, early stopping & best checkpoint selection by **validation Macro-F1**, and resumable checkpointing.
+- **Loss & sampling options ([losses.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/losses.py), [sampling.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/sampling.py)):** Ordinary CE, clipped inverse/inverse-sqrt Class-Weighted CE (`max_class_weight=3.0` in V2), partial `WeightedRandomSampler` (`power=0.5`), Effective Number of Samples, and Focal Loss with `label_smoothing=0.05` (V2 default).
+- **Consistent multi-view augmentation ([datasets.py](file:///d:/CODING/github/Arrhythmia-Detection/src/data/datasets.py)):** Train-only amplitude scaling (`0.85–1.15x`) and edge-padded temporal shifts (`±8` samples) applied synchronously to raw ECG and CWT scalograms, plus mild Gaussian noise (`std=0.03`) and per-beat DC offset jitter (`std=0.05`).
+- **Optimization ([train.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/train.py)):** `AdamW` (`lr=4e-4`, `weight_decay=5e-3`), cosine schedule with warmup (or `ReduceLROnPlateau`), mixed-precision AMP (`torch.amp`), gradient clipping, early stopping & best checkpoint selection by **validation Macro-F1**, and shape-safe resumable checkpointing.
 
 ---
 
-## 6. Verified Local Results vs. Kaggle GPU Execution
+## 6. Measured V1 Kaggle Results & V2 Improvements
 
-### Measured Locally (Verified on Real MIT-BIH Data)
-- **Dataset exploration & split validation:** All 48 recordings verified with `0` unknown annotation symbols (`109,452` segmented beats; `33/7/7` patient-independent subjects).
-- **E1 Traditional ML Baselines (Validation split, `n = 15,791`, `37` features):**
+Full V1 experimental tables, confusion matrix breakdown, per-subject metrics, and plots are archived in [EXPERIMENT_REPORT.md](file:///d:/CODING/github/Arrhythmia-Detection/EXPERIMENT_REPORT.md) and [docs/v1_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results).
 
-| Experiment | Model | Accuracy | Balanced Acc | Macro-F1 | Weighted-F1 | MCC |
-|---|---|---:|---:|---:|---:|---:|
-| `E1_RandomForest` | Random Forest (`balanced_subsample`) | 0.8441 | 0.3675 | 0.3637 | 0.7813 | 0.3313 |
-| `E1_LogisticRegression` | Logistic Regression (`balanced`) | 0.7077 | 0.3788 | 0.3144 | 0.7088 | 0.0996 |
-| `E1_LinearSVM` | Linear SVM (`balanced`) | 0.8222 | 0.3451 | 0.3136 | 0.7651 | 0.2338 |
+### V1 Measured Validation & Held-Out Test Summary (Tesla T4 GPU)
+- **Best Validation Model:** `E6_gated` (`3-Branch Gated Fusion`) outperformed every single-branch and 2-branch model:
+  - `E1_RandomForest`: Val Macro-F1 `0.3529` (Acc `0.8440`, Bal.Acc `0.3608`)
+  - `E2` (1D ResNet+SE): Val Macro-F1 `0.3032` (Acc `0.8038`, Bal.Acc `0.3689`)
+  - `E3` (2D ResNet CWT): Val Macro-F1 `0.2241` (Acc `0.6352`, Bal.Acc `0.3432`)
+  - `E4` (Physiological MLP): Val Macro-F1 `0.2607` (Acc `0.7622`, Bal.Acc `0.3450`)
+  - `E5` (2-Branch 1D+2D): Val Macro-F1 `0.2505` (Acc `0.6654`, Bal.Acc `0.2831`)
+  - `E6` (`concat`): Val Macro-F1 `0.3466` (Acc `0.7307`, Bal.Acc `0.4001`)
+  - **`E6_gated` (`gated`):** **Val Macro-F1 `0.3882`** (Acc `0.8305`, Bal.Acc `0.4224`, MCC `0.3392`, `V_F1 = 0.8015`)
+- **Held-Out Test (`E6_gated`, `n = 17,395`, 7 unseen subjects):**
+  - Accuracy `0.7773` | Balanced Accuracy `0.5877` | **Macro-F1 `0.5543`** | Weighted-F1 `0.8386` | **MCC `0.5499`**
+  - Per-class F1: **`Q = 0.9267`** (`n=1,806`), **`N = 0.8554`** (`n=14,184`), **`V = 0.7407`** (`n=883`), **`S = 0.2490`** (`n=510`), `F = 0.0000` (`n=12`).
 
-*Note on E1 per-class validation F1 (Random Forest):* `N=0.9132` (`n=13,024`), `V=0.7593` (`n=559`), `S=0.1449` (`n=125`), `F=0.0000` (`n=16`), `Q=0.0010` (`n=2,067`, PR-AUC `0.7368`). High overall accuracy (`84.4%`) alongside low Macro-F1 (`0.3637`) highlights why multi-view deep learning and minority-class metrics are essential.
-
-### Pending Full Training on Kaggle GPU (`E2`–`E6`)
-Neural model training (`E2`–`E6`), imbalance strategy comparisons, fusion ablations, and held-out test evaluation were intentionally deferred from local CPU/laptop execution to **Kaggle GPU Notebooks** via [kaggle_full_pipeline.ipynb](file:///d:/CODING/github/Arrhythmia-Detection/notebooks/kaggle_full_pipeline.ipynb).
+### V2 Improvements Applied (Pending V2 Kaggle Run)
+Based on V1 error analysis (`train_loss=0.015` vs `val_loss=4.17` patient overfitting, `2,080` `N→F` false positives, and `744` `N→S` AFib false positives), V2 updates [config.yaml](file:///d:/CODING/github/Arrhythmia-Detection/configs/config.yaml), [handcrafted.py](file:///d:/CODING/github/Arrhythmia-Detection/src/features/handcrafted.py), [losses.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/losses.py), [datasets.py](file:///d:/CODING/github/Arrhythmia-Detection/src/data/datasets.py), and [train.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/train.py) with Focal Loss + label smoothing (`0.05`), stronger `weight_decay` (`5e-3`) + dropout (`0.35–0.45`), `lr=4e-4`, causal RR-variability features (`local_rr_std`, `local_rr_rmssd`, `prev_rr_zscore`), wider `0.5–55 Hz` bandpass for pacemaker spikes, and `gated` fusion as default.
 
 ---
 

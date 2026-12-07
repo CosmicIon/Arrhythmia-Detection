@@ -160,8 +160,12 @@ def generate_or_load_cwt_memmap(
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     safe_wavelet = wavelet.replace(".", "_")
-    mmap_path = cache_dir / f"cwt_{task_mode}_{safe_wavelet}_{num_scales}x{target_time_bins}_{out_dtype}.npy"
-    progress_path = cache_dir / f"cwt_{task_mode}_{safe_wavelet}_{num_scales}x{target_time_bins}.progress.json"
+    filter_cfg = config.get("preprocessing", {}).get("filter", {})
+    bp_high = str(filter_cfg.get("highcut_hz", 55.0)).replace(".", "p")
+    fmax_tag = str(max_freq_hz).replace(".", "p")
+    cache_stem = f"cwt_{task_mode}_{safe_wavelet}_{num_scales}x{target_time_bins}_bp{bp_high}_f{fmax_tag}"
+    mmap_path = cache_dir / f"{cache_stem}_{out_dtype}.npy"
+    progress_path = cache_dir / f"{cache_stem}.progress.json"
 
     expected_shape = (n_beats, n_ch, num_scales, target_time_bins)
 

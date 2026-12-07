@@ -105,6 +105,10 @@ class MultiViewECGDataset(Dataset):
                 noise_std = float(self.aug_cfg.get("gaussian_noise_std", 0.02))
                 if noise_std > 0:
                     raw = raw + self.rng.normal(0.0, noise_std, size=raw.shape).astype(np.float32)
+                offset_std = float(self.aug_cfg.get("baseline_offset_std", 0.0))
+                if offset_std > 0:
+                    dc_shift = self.rng.normal(0.0, offset_std, size=(raw.shape[0], 1)).astype(np.float32)
+                    raw = raw + dc_shift
             sample["raw"] = torch.from_numpy(raw)
 
         if self.cwt_scalograms is not None:
