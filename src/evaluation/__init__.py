@@ -12,6 +12,7 @@ from src.evaluation.comparison import (
 )
 from src.evaluation.metrics import (
     compute_classification_metrics,
+    compute_noise_and_exclusion_breakdown,
     compute_per_subject_metrics,
     format_metrics_summary,
 )
@@ -27,6 +28,7 @@ __all__ = [
     "compute_train_priors",
     "tune_prior_calibration",
     "compute_classification_metrics",
+    "compute_noise_and_exclusion_breakdown",
     "compute_per_subject_metrics",
     "format_metrics_summary",
     "plot_confusion_matrices",

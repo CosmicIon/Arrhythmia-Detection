@@ -287,6 +287,85 @@ def test_sequence_context_model_and_calibration():
     assert cal_m["macro_f1"] >= 0.0
 
 
+def test_v4_denoising_dual_scale_and_noise_breakdown():
+    torch = pytest.importorskip("torch")
+    from src.data.datasets import MultiViewECGDataset
+    from src.evaluation.metrics import compute_noise_and_exclusion_breakdown
+    from src.models import build_model_from_config
+
+    t = np.linspace(0, 10, 3600, endpoint=False)
+    sig = np.stack(
+        [
+            np.sin(2 * np.pi * 12 * t) + 0.8 * np.sin(2 * np.pi * 0.2 * t) + 0.1 * np.sin(2 * np.pi * 60 * t),
+            np.cos(2 * np.pi * 8 * t) - 0.5,
+        ],
+        axis=1,
+    )
+    den = apply_ecg_filters(
+        sig,
+        fs=360.0,
+        filter_cfg={
+            "enabled": True,
+            "median_baseline": {"enabled": True, "win1_sec": 0.2, "win2_sec": 0.6},
+            "lowcut_hz": 0.5,
+            "highcut_hz": 50.0,
+            "notch": {"enabled": True, "freq_hz": 60.0, "quality_factor": 30.0},
+            "wavelet_denoise": {"enabled": True, "wavelet": "sym4", "level": 4, "threshold_scale": 0.45},
+        },
+    )
+    assert den.shape == sig.shape
+    assert np.all(np.isfinite(den))
+
+    # Dual-scale 4-channel dataset + E6 forward pass
+    raw = np.random.randn(6, 2, 252).astype(np.float32)
+    cwt = np.abs(np.random.randn(6, 2, 32, 126)).astype(np.float32)
+    feat = np.random.randn(6, 40).astype(np.float32)
+    labels = np.array([0, 1, 2, 3, 4, 0], dtype=np.int64)
+    ds = MultiViewECGDataset(
+        np.arange(6),
+        labels,
+        raw_windows=raw,
+        cwt_scalograms=cwt,
+        handcrafted_features=feat,
+        include_per_beat_norm=True,
+        augment=True,
+        aug_cfg={"prob": 1.0, "baseline_drift_std": 0.08, "emg_noise_std": 0.04},
+    )
+    item = ds[0]
+    assert item["raw"].shape == (4, 252)
+
+    cfg4 = {
+        "models": {
+            "cnn_1d": {"in_channels": 4, "base_channels": 16, "embedding_dim": 128, "dropout": 0.2, "use_se": True},
+            "cnn_2d": {"in_channels": 2, "base_channels": 16, "embedding_dim": 128, "dropout": 0.2},
+            "feature_mlp": {"hidden_dims": [64, 64], "embedding_dim": 64, "dropout": 0.2},
+            "fusion": {"mode": "gated", "hidden_dim": 128, "dropout": 0.3},
+        }
+    }
+    m = build_model_from_config("E6", cfg4, num_handcrafted_features=40, num_classes=5)
+    out = m(
+        {
+            "raw": torch.stack([ds[i]["raw"] for i in range(4)]),
+            "cwt": torch.stack([ds[i]["cwt"] for i in range(4)]),
+            "features": torch.stack([ds[i]["features"] for i in range(4)]),
+        }
+    )
+    assert out.shape == (4, 5)
+
+    test_meta = pd.DataFrame(
+        {
+            "record_id": ["111", "111", "203", "203", "209", "210"],
+            "is_noisy_segment": [False, True, False, True, False, True],
+        }
+    )
+    y_pred = np.array([0, 1, 2, 0, 4, 0], dtype=np.int64)
+    df_brk = compute_noise_and_exclusion_breakdown(
+        labels, y_pred, None, test_meta, ["N", "S", "V", "F", "Q"], exclude_record="203"
+    )
+    assert len(df_brk) == 4
+    assert list(df_brk["num_beats"]) == [6, 3, 3, 4]
+
+
 def test_real_mitdb_triplets_if_present():
     repo_root = Path(__file__).resolve().parents[1]
     local_dir = repo_root / "data" / "raw" / "mit-bih-arrhythmia-database-1.0.0"

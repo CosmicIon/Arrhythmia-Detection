@@ -1,12 +1,12 @@
 # =============================================================================
-# Multi-View ECG Arrhythmia Classification Configuration (V2 Regularized)
+# Multi-View ECG Arrhythmia Classification Configuration (V4 Noise-Robust)
 # Target Environment: Kaggle GPU Notebooks (with automatic local fallback)
 # =============================================================================
 
 project:
   name: "arrhythmia_project"
   title: "Multi-View Deep Learning for ECG-Based Arrhythmia Classification Using Feature Fusion"
-  version: "v3"
+  version: "v4"
   seed: 42
   deterministic: true
 
@@ -38,15 +38,24 @@ preprocessing:
   filter:
     enabled: true
     type: "butterworth_bandpass"
+    # V4: 2-stage median baseline removal (de Chazal 2004) + bandpass + 60Hz notch + DWT EMG denoise
+    median_baseline:
+      enabled: true
+      win1_sec: 0.20
+      win2_sec: 0.60
     lowcut_hz: 0.5
-    highcut_hz: 55.0   # V2: raised from 40 -> 55 Hz to preserve pacemaker spikes (< 60 Hz mains)
+    highcut_hz: 50.0
     order: 4
     zero_phase: true
-    # Optional notch filter (set enabled: true only if 60 Hz interference warrants it)
     notch:
-      enabled: false
+      enabled: true
       freq_hz: 60.0
       quality_factor: 30.0
+    wavelet_denoise:
+      enabled: true
+      wavelet: "sym4"
+      level: 4
+      threshold_scale: 0.45
   # Channel handling:
   # "preserve_raw" keeps lead order as stored in .dat/.hea (2 channels).
   # "canonical_mlii_first" swaps channels on record 114 (V5, MLII -> MLII, V5) so channel 0
@@ -61,6 +70,8 @@ preprocessing:
     method: "zscore"  # "zscore" or "robust"
     per_channel: true
     clip_std: null    # Optional outlier clipping in std units after scaling (null = disabled)
+    # V4: append per-beat zero-mean unit-std channels (2 global + 2 shape-normalized = 4 channels)
+    include_per_beat_norm: true
 
 splitting:
   # "patient_stratified" (70/15/15 subject split) or "inter_patient_ds1_ds2" (de Chazal)
@@ -77,7 +88,7 @@ features:
     wavelet: "cmor1.5-1.0"
     num_scales: 32
     min_freq_hz: 1.0
-    max_freq_hz: 50.0  # V2: matches wider 55 Hz bandpass
+    max_freq_hz: 50.0
     target_time_bins: 126  # Downsampled from 252 (factor 2) for compact float16 caching
     dtype: "float16"
     use_log_magnitude: true
@@ -91,9 +102,9 @@ features:
     normalize_method: "standard"  # "standard" or "robust"
 
 imbalance:
-  # V3: Logit Adjustment (Menon et al., ICLR 2021) + label smoothing for calibrated long-tail margins
-  strategy: "logit_adjust"
-  logit_adjust_tau: 0.75
+  # V4: Focal Loss + label smoothing (avoids V3's aggressive V-prior shift on noisy Record 203)
+  strategy: "focal"
+  logit_adjust_tau: 0.35
   weight_mode: "inverse_sqrt"  # "inverse" or "inverse_sqrt"
   max_class_weight: 3.0        # Capped to prevent majority-class collapse
   sampler_power: 0.5           # Partial balancing exponent in (0, 1] for WeightedRandomSampler
@@ -106,11 +117,13 @@ imbalance:
     amplitude_scale_range: [0.85, 1.15]
     max_time_shift_samples: 8
     gaussian_noise_std: 0.03   # Applied to normalized raw ECG
-    baseline_offset_std: 0.05  # V2: per-beat DC jitter to reduce patient baseline memorization
+    baseline_offset_std: 0.05  # Per-beat DC jitter to reduce patient baseline memorization
+    baseline_drift_std: 0.08   # V4: slow 0.15-0.45 Hz baseline wander augmentation
+    emg_noise_std: 0.04        # V4: high-frequency muscle/EMG artifact augmentation
 
 models:
   cnn_1d:
-    in_channels: 2
+    in_channels: 4             # V4: 2 global-normalized + 2 per-beat shape-normalized leads
     base_channels: 32
     embedding_dim: 128
     dropout: 0.35
@@ -125,7 +138,7 @@ models:
     embedding_dim: 64
     dropout: 0.35
   fusion:
-    mode: "gated"  # Gated fusion outperformed concat and attention in V1 & V2
+    mode: "gated"  # Gated fusion outperformed concat and attention across V1-V3
     hidden_dim: 192
     dropout: 0.45
   sequence_context:
@@ -141,8 +154,8 @@ training:
   batch_size: 256
   eval_batch_size: 512
   epochs: 40
-  learning_rate: 0.0004     # V2: lowered from 1e-3 -> 4e-4 to avoid epoch-1/2 val divergence
-  weight_decay: 0.005       # V2: stronger L2 regularization against patient memorization
+  learning_rate: 0.0004
+  weight_decay: 0.005
   optimizer: "adamw"
   scheduler: "cosine"       # "cosine" or "plateau"
   warmup_epochs: 3

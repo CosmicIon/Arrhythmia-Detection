@@ -101,7 +101,10 @@ def segment_all_recordings(
 
     low_hz = str(filter_cfg.get("lowcut_hz", 0.5)).replace(".", "p")
     high_hz = str(filter_cfg.get("highcut_hz", 55.0)).replace(".", "p")
-    bp_tag = f"bp{low_hz}_{high_hz}" if filter_cfg.get("enabled", True) else "raw"
+    med_tag = "med" if (filter_cfg.get("median_baseline") or {}).get("enabled", False) else ""
+    notch_tag = "n60" if (filter_cfg.get("notch") or {}).get("enabled", False) else ""
+    wav_tag = "wden" if (filter_cfg.get("wavelet_denoise") or {}).get("enabled", False) else ""
+    bp_tag = f"bp{low_hz}_{high_hz}{med_tag}{notch_tag}{wav_tag}" if filter_cfg.get("enabled", True) else "raw"
     cache_win_path = cache_dir / f"raw_windows_{task_mode}_{total_samples}_{bp_tag}.npy" if cache_dir else None
     cache_meta_path = cache_dir / f"beat_metadata_{task_mode}_{total_samples}_{bp_tag}.csv" if cache_dir else None
 
@@ -151,17 +154,26 @@ def segment_all_recordings(
         signal, lead_names = apply_channel_policy(signal, meta.sig_names, channel_policy)
         filtered = apply_ecg_filters(signal, fs=meta.fs, filter_cfg=filter_cfg)
 
-        # Collect ALL valid AAMI-mappable heartbeat positions first for accurate RR timing
+        # Collect ALL valid AAMI-mappable heartbeat positions first for accurate RR timing,
+        # while tracking MIT-BIH '~' signal-quality state transitions (subtype != 0 -> noisy)
         beat_positions: List[int] = []
         beat_symbols: List[str] = []
         beat_aami: List[str] = []
-        for samp_pos, sym in zip(ann.sample, ann.symbol):
+        beat_noisy: List[bool] = []
+        subtypes = ann.subtype if ann.subtype is not None else np.zeros(len(ann.sample), dtype=int)
+        current_noisy_state = False
+
+        for samp_pos, sym, sub_val in zip(ann.sample, ann.symbol, subtypes):
             sym_str = str(sym)
+            if sym_str == "~":
+                current_noisy_state = int(sub_val) != 0
+                continue
             aami = map_symbol_to_aami(sym_str, task_mode=task_mode)
             if aami is not None:
                 beat_positions.append(int(samp_pos))
                 beat_symbols.append(sym_str)
                 beat_aami.append(aami)
+                beat_noisy.append(current_noisy_state)
 
         if not beat_positions:
             continue
@@ -173,8 +185,8 @@ def segment_all_recordings(
         sig_len = filtered.shape[0]
         subj_id = get_subject_id(rec_id, shared_groups)
 
-        for b_idx, (samp_pos, sym_str, aami_cls) in enumerate(
-            zip(beat_positions, beat_symbols, beat_aami)
+        for b_idx, (samp_pos, sym_str, aami_cls, is_noisy) in enumerate(
+            zip(beat_positions, beat_symbols, beat_aami, beat_noisy)
         ):
             start = samp_pos - pre_samples
             end = samp_pos + post_samples
@@ -224,6 +236,7 @@ def segment_all_recordings(
                     "next_rr_sec": next_rr,
                     "has_prev_rr": has_prev_rr,
                     "has_next_rr": has_next_rr,
+                    "is_noisy_segment": bool(is_noisy),
                     "annotation_assisted": True,
                 }
             )

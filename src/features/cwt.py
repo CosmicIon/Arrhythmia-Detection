@@ -162,8 +162,10 @@ def generate_or_load_cwt_memmap(
     safe_wavelet = wavelet.replace(".", "_")
     filter_cfg = config.get("preprocessing", {}).get("filter", {})
     bp_high = str(filter_cfg.get("highcut_hz", 55.0)).replace(".", "p")
+    med_tag = "med" if (filter_cfg.get("median_baseline") or {}).get("enabled", False) else ""
+    wav_tag = "wden" if (filter_cfg.get("wavelet_denoise") or {}).get("enabled", False) else ""
     fmax_tag = str(max_freq_hz).replace(".", "p")
-    cache_stem = f"cwt_{task_mode}_{safe_wavelet}_{num_scales}x{target_time_bins}_bp{bp_high}_f{fmax_tag}"
+    cache_stem = f"cwt_{task_mode}_{safe_wavelet}_{num_scales}x{target_time_bins}_bp{bp_high}{med_tag}{wav_tag}_f{fmax_tag}"
     mmap_path = cache_dir / f"{cache_stem}_{out_dtype}.npy"
     progress_path = cache_dir / f"{cache_stem}.progress.json"
 

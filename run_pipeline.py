@@ -33,6 +33,7 @@ from src.data.preprocessing import apply_ecg_filters
 from src.evaluation import (
     apply_prior_calibration,
     compute_classification_metrics,
+    compute_noise_and_exclusion_breakdown,
     compute_per_subject_metrics,
     format_metrics_summary,
     metrics_to_comparison_row,
@@ -183,6 +184,7 @@ def run_all(
 
     # PyTorch Datasets (train augmentation strictly train-only)
     aug_cfg = cfg["imbalance"].get("augmentation", {})
+    use_dual_scale = bool(norm_cfg.get("include_per_beat_norm", False))
     train_ds = MultiViewECGDataset(
         indices=split.train_idx,
         labels=labels,
@@ -191,6 +193,7 @@ def run_all(
         handcrafted_features=X_feat_scaled,
         raw_normalizer=raw_normalizer,
         cwt_normalizer=cwt_normalizer,
+        include_per_beat_norm=use_dual_scale,
         augment=bool(aug_cfg.get("enabled", True)),
         aug_cfg=aug_cfg,
         seed=seed,
@@ -203,6 +206,7 @@ def run_all(
         handcrafted_features=X_feat_scaled,
         raw_normalizer=raw_normalizer,
         cwt_normalizer=cwt_normalizer,
+        include_per_beat_norm=use_dual_scale,
         augment=False,
     )
     test_ds = MultiViewECGDataset(
@@ -213,6 +217,7 @@ def run_all(
         handcrafted_features=X_feat_scaled,
         raw_normalizer=raw_normalizer,
         cwt_normalizer=cwt_normalizer,
+        include_per_beat_norm=use_dual_scale,
         augment=False,
     )
 
@@ -279,6 +284,7 @@ def run_all(
                 handcrafted_features=X_feat_scaled,
                 raw_normalizer=raw_normalizer,
                 cwt_normalizer=cwt_normalizer,
+                include_per_beat_norm=use_dual_scale,
                 augment=False,
             )
             e6_embs = extract_multiview_embeddings(
@@ -445,6 +451,13 @@ def run_all(
         subj_df.to_csv(paths.metrics_dir / f"{best_exp}_test_per_subject.csv", index=False)
         print("\nPer-Subject Test Performance:")
         print(subj_df.to_string(index=False))
+
+        noise_df = compute_noise_and_exclusion_breakdown(
+            ty_t, ty_p, ty_prob, test_meta, class_names, exclude_record="203"
+        )
+        noise_df.to_csv(paths.metrics_dir / f"{best_exp}_test_noise_breakdown.csv", index=False)
+        print("\nDiagnostic Breakdown (Full vs Clean vs Noisy vs Excluding 203):")
+        print(noise_df.to_string(index=False))
 
         test_rows = [
             metrics_to_comparison_row(

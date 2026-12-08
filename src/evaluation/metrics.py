@@ -155,3 +155,61 @@ def compute_per_subject_metrics(
             }
         )
     return pd.DataFrame(rows)
+
+
+def compute_noise_and_exclusion_breakdown(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    y_prob: Optional[np.ndarray],
+    test_meta: pd.DataFrame,
+    class_names: List[str],
+    exclude_record: str = "203",
+) -> pd.DataFrame:
+    """Compare test performance across Full Test, Clean (~=0), Noisy (~!=0), and No-203 subsets.
+
+    Note: The Full Test row is the primary unbiased benchmark. Clean/Noisy and
+    Excluding-203 rows are strictly diagnostic sensitivity analyses.
+    """
+    y_true = np.asarray(y_true, dtype=np.int64)
+    y_pred = np.asarray(y_pred, dtype=np.int64)
+    has_noisy_col = "is_noisy_segment" in test_meta.columns
+    noisy_mask = (
+        test_meta["is_noisy_segment"].astype(bool).to_numpy()
+        if has_noisy_col
+        else np.zeros(len(test_meta), dtype=bool)
+    )
+    not_excluded_mask = test_meta["record_id"].astype(str).to_numpy() != str(exclude_record)
+
+    subsets = [
+        ("Full Test (All Subjects)", np.ones(len(y_true), dtype=bool)),
+        ("Clean Segments Only (~=0)", ~noisy_mask),
+        ("Noisy Segments Only (~!=0)", noisy_mask),
+        (f"Diagnostic: Excluding Record {exclude_record}", not_excluded_mask),
+    ]
+
+    rows: List[Dict[str, Any]] = []
+    for subset_name, mask in subsets:
+        n_sub = int(mask.sum())
+        if n_sub == 0:
+            rows.append({"subset": subset_name, "num_beats": 0})
+            continue
+        yp_sub = y_prob[mask] if y_prob is not None else None
+        m = compute_classification_metrics(
+            y_true[mask], y_pred[mask], y_prob=yp_sub, class_names=class_names
+        )
+        row: Dict[str, Any] = {
+            "subset": subset_name,
+            "num_beats": n_sub,
+            "accuracy": round(float(m["accuracy"]), 4),
+            "balanced_accuracy": round(float(m["balanced_accuracy"]), 4),
+            "macro_f1": round(float(m["macro_f1"]), 4),
+            "weighted_f1": round(float(m["weighted_f1"]), 4),
+            "mcc": round(float(m["mcc"]), 4),
+        }
+        for cls in class_names:
+            info = m["per_class"][cls]
+            row[f"{cls}_n"] = info["support"]
+            row[f"{cls}_f1"] = round(float(info["f1"]), 4) if info["f1"] is not None else np.nan
+        rows.append(row)
+
+    return pd.DataFrame(rows)

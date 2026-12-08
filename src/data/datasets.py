@@ -58,6 +58,7 @@ class MultiViewECGDataset(Dataset):
         handcrafted_features: Optional[np.ndarray] = None,
         raw_normalizer: Optional[ChannelNormalizer] = None,
         cwt_normalizer: Optional[CWTNormalizer] = None,
+        include_per_beat_norm: bool = False,
         augment: bool = False,
         aug_cfg: Optional[Dict[str, Any]] = None,
         seed: int = 42,
@@ -69,6 +70,7 @@ class MultiViewECGDataset(Dataset):
         self.handcrafted_features = handcrafted_features
         self.raw_normalizer = raw_normalizer
         self.cwt_normalizer = cwt_normalizer
+        self.include_per_beat_norm = bool(include_per_beat_norm)
         self.augment = augment
         self.aug_cfg = aug_cfg or {}
         self.rng = np.random.default_rng(seed)
@@ -109,6 +111,23 @@ class MultiViewECGDataset(Dataset):
                 if offset_std > 0:
                     dc_shift = self.rng.normal(0.0, offset_std, size=(raw.shape[0], 1)).astype(np.float32)
                     raw = raw + dc_shift
+                drift_std = float(self.aug_cfg.get("baseline_drift_std", 0.0))
+                if drift_std > 0:
+                    t_grid = np.linspace(0.0, raw.shape[1] / 360.0, raw.shape[1], dtype=np.float32)
+                    freq = float(self.rng.uniform(0.15, 0.45))
+                    phase = float(self.rng.uniform(0.0, 2.0 * np.pi))
+                    amp = self.rng.normal(0.0, drift_std, size=(raw.shape[0], 1)).astype(np.float32)
+                    raw = raw + amp * np.sin(2.0 * np.pi * freq * t_grid + phase)[None, :]
+                emg_std = float(self.aug_cfg.get("emg_noise_std", 0.0))
+                if emg_std > 0:
+                    # High-frequency muscle-like jitter (first difference of white noise)
+                    w = self.rng.normal(0.0, emg_std, size=(raw.shape[0], raw.shape[1] + 1)).astype(np.float32)
+                    raw = raw + 0.707 * (w[:, 1:] - w[:, :-1])
+            if self.include_per_beat_norm:
+                beat_mean = raw.mean(axis=-1, keepdims=True)
+                beat_std = np.maximum(raw.std(axis=-1, keepdims=True), 1e-4)
+                beat_norm = (raw - beat_mean) / beat_std
+                raw = np.concatenate([raw, beat_norm], axis=0)
             sample["raw"] = torch.from_numpy(raw)
 
         if self.cwt_scalograms is not None:
