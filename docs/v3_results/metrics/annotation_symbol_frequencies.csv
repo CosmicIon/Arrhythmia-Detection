@@ -1,0 +1,24 @@
+symbol,count,percentage_all_annotations,category,aami_class,description
+N,75052,66.6258,aami_beat,N,Normal beat
+L,8075,7.1684,aami_beat,N,Left bundle branch block beat
+R,7259,6.444,aami_beat,N,Right bundle branch block beat
+V,7130,6.3295,aami_beat,V,Premature ventricular contraction
+/,7028,6.239,aami_beat,Q,Paced beat
+A,2546,2.2602,aami_beat,S,Atrial premature beat
++,1291,1.1461,known_non_beat,NON_BEAT,Rhythm change
+f,982,0.8717,aami_beat,Q,Fusion of paced and normal beat
+F,803,0.7128,aami_beat,F,Fusion of ventricular and normal beat
+~,616,0.5468,known_non_beat,NON_BEAT,Change in signal quality
+!,472,0.419,known_non_beat,NON_BEAT,Ventricular flutter wave
+"""",437,0.3879,known_non_beat,NON_BEAT,Comment annotation
+j,229,0.2033,aami_beat,N,Nodal (junctional) escape beat
+x,193,0.1713,known_non_beat,NON_BEAT,Non-conducted P-wave (blocked APC)
+a,150,0.1332,aami_beat,S,Aberrated atrial premature beat
+|,132,0.1172,known_non_beat,NON_BEAT,Isolated QRS-like artifact
+E,106,0.0941,aami_beat,V,Ventricular escape beat
+J,83,0.0737,aami_beat,S,Nodal (junctional) premature beat
+Q,33,0.0293,aami_beat,Q,Unclassifiable beat
+e,16,0.0142,aami_beat,N,Atrial escape beat
+[,6,0.0053,known_non_beat,NON_BEAT,Start of ventricular flutter/fibrillation
+],6,0.0053,known_non_beat,NON_BEAT,End of ventricular flutter/fibrillation
+S,2,0.0018,aami_beat,S,Supraventricular premature or ectopic beat

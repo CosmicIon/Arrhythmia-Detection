@@ -132,3 +132,48 @@ Full CSVs & plots: [docs/v2_results/](file:///d:/CODING/github/Arrhythmia-Detect
 3. **Test `N → F` false positives dropped 79%** (`2,080 → 430`) and **`N → S` dropped 36%** (`744 → 474`), lifting unseen AFib/LBBB subject accuracies dramatically (`210`: `65.1% → 93.6%`, `111`: `66.9% → 87.1%`, `203`: `53.6% → 63.5%`).
 4. **Remaining limitation:** `F` (`12` test beats, `0.07%` support) remains under-represented for reliable 5-class F1 averaging (`N, S, V, Q` average `0.6722` F1 on test), and `S` (`0.2997` F1) remains challenging on irregular AFib records (`203`).
 
+---
+
+## 6. V3 SOTA-Inspired Improvements & Measured Results
+
+Full V3 CSVs & plots: [docs/v3_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v3_results), [val_experiment_comparison.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v3_results/metrics/val_experiment_comparison.csv), [final_test_metrics.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v3_results/metrics/final_test_metrics.csv), [ds2_4class_test_metrics.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v3_results/metrics/ds2_4class_test_metrics.csv).
+
+V3 added: (1) **Logit Adjustment Loss** (`tau=0.75`, `label_smoothing=0.05`) in [losses.py](file:///d:/CODING/github/Arrhythmia-Detection/src/training/losses.py); (2) **Validation-Only Prior Threshold Calibration** in [calibration.py](file:///d:/CODING/github/Arrhythmia-Detection/src/evaluation/calibration.py); (3) **Multi-Beat Sequence Context (`E7_SeqBiGRU`)** over 11 consecutive beats strictly within each recording ([sequence_model.py](file:///d:/CODING/github/Arrhythmia-Detection/src/models/sequence_model.py)); and (4) **Standard 4-Class DS1/DS2 Inter-Patient Benchmark** (with `201/202` fixed in DS1).
+
+### V3 Validation Comparison (`n = 15,791`, 7 unseen subjects)
+
+| Experiment | Model | Acc | Bal. Acc | Macro-F1 | Weighted-F1 | MCC | N F1 | S F1 | V F1 | F F1 | Q F1 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `E1_RandomForest` | Random Forest | 0.8451 | 0.3514 | 0.3412 | 0.7814 | 0.3354 | 0.9139 | 0.0155 | 0.7754 | 0.0000 | 0.0010 |
+| `E2` | 1D ResNet+SE (`logit_adjust`) | 0.7912 | 0.3399 | 0.2914 | 0.7710 | 0.2310 | 0.8998 | 0.0000 | 0.4480 | 0.0094 | 0.0997 |
+| `E3` | 2D ResNet (CWT) | 0.4743 | 0.3885 | 0.2398 | 0.5874 | 0.1933 | 0.6539 | 0.0369 | 0.1934 | 0.0023 | 0.3126 |
+| `E4` | Physiological MLP | 0.6901 | 0.3861 | 0.3208 | 0.6949 | 0.0833 | 0.8135 | 0.1495 | 0.6362 | 0.0027 | 0.0019 |
+| `E5` | 2-Branch (1D + 2D) | 0.8647 | 0.3877 | 0.3936 | 0.8641 | 0.5196 | **0.9336** | 0.0422 | 0.3786 | 0.0000 | 0.6136 |
+| **`E6` (V3)** | **3-Branch Fusion (`gated`)** | **0.8787** | **0.5459** | **0.5062** | **0.8784** | **0.5968** | 0.9304 | 0.2652 | 0.6125 | **0.0571** | **0.6657** |
+| `E6_concat` | 3-Branch Fusion (`concat`) | 0.7777 | 0.4071 | 0.3740 | 0.7950 | 0.3150 | 0.8904 | 0.0531 | 0.6338 | 0.0045 | 0.2882 |
+| `E6_attention` | 3-Branch Fusion (`attention`) | 0.6720 | 0.4259 | 0.3883 | 0.7036 | 0.1476 | 0.8049 | **0.2833** | 0.7745 | 0.0019 | 0.0771 |
+| `E7_SeqBiGRU` | Multi-Beat Sequence BiGRU | 0.6899 | 0.5291 | 0.4635 | 0.7448 | 0.3374 | 0.7963 | 0.2674 | **0.8108** | 0.0060 | 0.4369 |
+
+### V3 Held-Out 5-Class Test (`E6`, `n = 17,395`) vs. V1 & V2
+
+| Version | Model | Test Acc | Bal. Acc | Macro-F1 | Weighted-F1 | MCC | N F1 | S F1 | V F1 | F F1 | Q F1 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **V1** | `E6_gated` (`weighted_ce`) | 0.7773 | 0.5877 | **0.5543** | 0.8386 | 0.5499 | 0.8554 | 0.2490 | **0.7407** | 0.0000 | **0.9267** |
+| **V2** | `E6` (`gated`, `focal` + smooth) | **0.8483** | 0.6074 | 0.5386 | 0.8669 | 0.6078 | **0.9073** | 0.2997 | 0.6690 | 0.0045 | 0.8127 |
+| **V3** | `E6` (`gated`, `logit_adjust`) | 0.8420 | **0.6404** | 0.5395 | **0.8677** | **0.6255** | 0.9013 | **0.3247** | 0.5359 | **0.0105** | 0.9253 *(P=1.00)* |
+| **V3 (Cal)** | `E6` (Val-Calibrated `tau=0.15`) | 0.8205 | 0.6375 | 0.5331 | 0.8553 | 0.5979 | 0.8860 | 0.3032 | 0.5460 | 0.0039 | 0.9263 *(P=1.00)* |
+
+- **V3 Per-Subject Test Accuracies (`E6_test_per_subject.csv`):** `111`: **97.22%**, `118`: **94.25%**, `210`: **93.69%**, `209`: **91.28%**, `219`: **89.46%**, `217`: **87.91%**, `203` (AFib + multiform PVC): **45.10%** (`1,270` `N→V` false alarms on `203` alone).
+- **`N → F` False Positives Across Versions:** `2,080` (V1) → `430` (V2) → **`177` (V3, -91.5%)**.
+
+### V3 Standard 4-Class DS1/DS2 Inter-Patient Benchmark (`E7_4class_DS2`, `n = 47,550`, 21 DS2 Subjects)
+
+- On DS1 validation, `E7_4class_DS1` (`0.5068` Macro-F1) beat `E6_4class_DS1` (`0.4829`).
+- On unseen **DS2 (`N=42,180`, `S=1,782`, `V=3,201`, `F=387`)**:
+  - **Accuracy = `0.8256`** | **Balanced Accuracy = `0.5598`** | **Weighted-F1 = `0.8651`** | **Macro-F1 = `0.5029`** | **MCC = `0.4379`** | **Macro PR-AUC = `0.5424`**
+  - `N`: F1 = **`0.8997`** (Se `85.01%`, P `95.54%`)
+  - `V`: F1 = **`0.8868`** (Se `96.03%`, P `82.37%`) — **stronger than classic DS1/DS2 baselines (`de Chazal ~0.80`, `Sellami & Hwang ~0.81`)**
+  - `S`: F1 = `0.1864` (Se `11.34%`, P `52.47%`)
+  - `F`: F1 = `0.0388` (Se `31.52%`, P `2.07%`)
+
+

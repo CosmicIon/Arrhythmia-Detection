@@ -68,24 +68,23 @@ Physiological Features (37) ─► PhysiologicalFeatureMLP ──►  64-dim ─
 
 ---
 
-## 6. Measured Kaggle Results (V1 vs. V2)
+## 6. Measured Kaggle Results (V1 → V2 → V3)
 
-Full tables, confusion matrices, per-subject breakdowns, and plots are archived in [EXPERIMENT_REPORT.md](file:///d:/CODING/github/Arrhythmia-Detection/EXPERIMENT_REPORT.md), [docs/v1_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results), and [docs/v2_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v2_results).
+Full tables, confusion matrices, per-subject breakdowns, and plots are archived in [EXPERIMENT_REPORT.md](file:///d:/CODING/github/Arrhythmia-Detection/EXPERIMENT_REPORT.md), [docs/v1_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results), [docs/v2_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v2_results), and [docs/v3_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v3_results).
 
-### V2 Validation & Held-Out Test Summary (Tesla T4 GPU)
-- **Best Validation Model (`E6` = 3-Branch Gated Fusion)** outperformed every single-branch and 2-branch model:
-  - `E3` (2D ResNet CWT): Val Macro-F1 `0.2111` (Acc `0.6148`, Bal.Acc `0.3416`)
-  - `E5` (2-Branch 1D+2D): Val Macro-F1 `0.2652` (Acc `0.8062`, Bal.Acc `0.2913`)
-  - `E2` (1D ResNet+SE): Val Macro-F1 `0.2757` (Acc `0.7998`, Bal.Acc `0.3229`)
-  - `E4` (Physiological MLP): Val Macro-F1 `0.3137` (Acc `0.8172`, Bal.Acc `0.3557`)
-  - `E1_RandomForest`: Val Macro-F1 `0.3412` (Acc `0.8451`, Bal.Acc `0.3514`)
-  - `E6_attention`: Val Macro-F1 `0.4507` (Acc `0.8647`, Bal.Acc `0.4389`)
-  - `E6_concat`: Val Macro-F1 `0.5143` (Acc `0.8816`, Bal.Acc `0.5259`)
-  - **`E6` (`gated`):** **Val Macro-F1 `0.5827`** (up from V1 `0.3882`), **Acc `0.9265`** (V1 `0.8305`), **Bal.Acc `0.5357`**, **MCC `0.7373`** (V1 `0.3392`), `V_F1 = 0.8273`, `Q_F1 = 0.7326` (V1 `0.1120`), `S_F1 = 0.3176` (V1 `0.0997`).
-- **Held-Out Test (`E6`, `n = 17,395`, 7 unseen subjects):**
-  - Accuracy **`0.8483`** (V1 `0.7773`) | Balanced Accuracy **`0.6074`** (V1 `0.5877`) | Macro-F1 `0.5386` (V1 `0.5543`) | Weighted-F1 **`0.8669`** (V1 `0.8386`) | **MCC `0.6078`** (V1 `0.5499`) | Macro PR-AUC **`0.6071`** (V1 `0.5831`)
-  - Per-class F1: **`N = 0.9073`** (`n=14,184`), **`Q = 0.8127`** (`n=1,806`), **`V = 0.6690`** (`n=883`), **`S = 0.2997`** (`n=510`), `F = 0.0045` (`n=12`).
-  - `N → F` false positives dropped 79% (`2,080 → 430`) and `N → S` dropped 36% (`744 → 474`), lifting unseen AFib/LBBB subject accuracies (`210`: `65.1% → 93.6%`, `111`: `66.9% → 87.1%`, `203`: `53.6% → 63.5%`).
+### 5-Class Patient-Independent Comparison (Tesla T4 GPU)
+- **Validation Best (`E6` 3-Branch Gated Fusion):**
+  - **V1 (`weighted_ce`):** Val Macro-F1 `0.3882` | Acc `0.8305` | Bal.Acc `0.4224` | MCC `0.3392`
+  - **V2 (`focal` + label smooth):** **Val Macro-F1 `0.5827`** | **Acc `0.9265`** | Bal.Acc `0.5357` | **MCC `0.7373`**
+  - **V3 (`logit_adjust` + label smooth):** Val Macro-F1 `0.5062` | Acc `0.8787` | **Bal.Acc `0.5459`** | MCC `0.5968` (beating `E1` `0.3412`, `E2` `0.2914`, `E3` `0.2398`, `E4` `0.3208`, `E5` `0.3936`, `E7_SeqBiGRU` `0.4635`)
+- **Held-Out Test (`n = 17,395`, 7 unseen subjects):**
+  - **V1 (`E6_gated`):** Acc `0.7773` | Bal.Acc `0.5877` | **Macro-F1 `0.5543`** | Weighted-F1 `0.8386` | MCC `0.5499`
+  - **V2 (`E6`):** **Acc `0.8483`** | Bal.Acc `0.6074` | Macro-F1 `0.5386` | Weighted-F1 `0.8669` | MCC `0.6078`
+  - **V3 (`E6`):** Acc `0.8420` | **Bal.Acc `0.6404`** | Macro-F1 `0.5395` | **Weighted-F1 `0.8677`** | **MCC `0.6255`** | **`S_F1 = 0.3247`** | **`Q_F1 = 0.9253`** (`P=1.0000`) | `N_F1 = 0.9013` | `V_F1 = 0.5359` | `F_F1 = 0.0105` (`N→F` false positives cut **91.5%**: `2,080 → 430 → 177`; 6/7 test subjects scored `87.9%–97.2%` acc, with noisy AFib subject `203` at `45.1%`).
+
+### Standard 4-Class DS1/DS2 Inter-Patient Benchmark (`E7_4class_DS2`, `n = 47,550`)
+- **Accuracy `0.8256`** | Balanced Acc `0.5598` | Weighted-F1 `0.8651` | Macro-F1 `0.5029` | MCC `0.4379`
+- Per-class F1: **`N = 0.8997`**, **`V = 0.8868`** (`Se 96.0%`, `P 82.4%`), `S = 0.1864`, `F = 0.0388`.
 
 ---
 

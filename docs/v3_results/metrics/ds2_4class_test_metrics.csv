@@ -1,0 +1,2 @@
+experiment,model,split,accuracy,balanced_accuracy,macro_precision,macro_recall,macro_f1,weighted_f1,mcc,macro_pr_auc,N_support,N_f1,N_recall,N_precision,S_support,S_f1,S_recall,S_precision,V_support,V_f1,V_recall,V_precision,F_support,F_f1,F_recall,F_precision
+E7_4class_DS2,Multi-Beat E7 (4-class DS2),test,0.8256,0.5598,0.5811,0.5598,0.5029,0.8651,0.4379,0.5424,42180,0.8997,0.8501,0.9554,1782,0.1864,0.1134,0.5247,3201,0.8868,0.9603,0.8237,387,0.0388,0.3152,0.0207
