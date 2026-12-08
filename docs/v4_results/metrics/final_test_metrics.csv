@@ -1,0 +1,3 @@
+experiment,model,split,accuracy,balanced_accuracy,macro_precision,macro_recall,macro_f1,weighted_f1,mcc,macro_pr_auc,N_support,N_f1,N_recall,N_precision,S_support,S_f1,S_recall,S_precision,V_support,V_f1,V_recall,V_precision,F_support,F_f1,F_recall,F_precision,Q_support,Q_f1,Q_recall,Q_precision
+E7_SeqBiGRU_TEST,E7_SeqBiGRU,test,0.7865,0.5435,0.4843,0.5435,0.4647,0.8257,0.502,0.5869,14184,0.8887,0.8298,0.9567,510,0.252,0.2412,0.2639,883,0.5432,0.9604,0.3787,12,0.0032,0.1667,0.0016,1806,0.6361,0.5194,0.8206
+E7_SeqBiGRU_TEST_CAL,E7_SeqBiGRU (Calibrated tau=0.00),test,0.7865,0.5435,0.4843,0.5435,0.4647,0.8257,0.502,0.5869,14184,0.8887,0.8298,0.9567,510,0.252,0.2412,0.2639,883,0.5432,0.9604,0.3787,12,0.0032,0.1667,0.0016,1806,0.6361,0.5194,0.8206

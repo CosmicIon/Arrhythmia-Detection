@@ -176,4 +176,41 @@ V3 added: (1) **Logit Adjustment Loss** (`tau=0.75`, `label_smoothing=0.05`) in 
   - `S`: F1 = `0.1864` (Se `11.34%`, P `52.47%`)
   - `F`: F1 = `0.0388` (Se `31.52%`, P `2.07%`)
 
+---
+
+## 7. V4 Noise-Robust Denoising Experiment & Diagnostic Breakdown
+
+Full V4 CSVs & plots: [docs/v4_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v4_results), [val_experiment_comparison.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v4_results/metrics/val_experiment_comparison.csv), [final_test_metrics.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v4_results/metrics/final_test_metrics.csv), [E7_SeqBiGRU_test_noise_breakdown.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v4_results/metrics/E7_SeqBiGRU_test_noise_breakdown.csv), [E7_SeqBiGRU_test_per_subject.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v4_results/metrics/E7_SeqBiGRU_test_per_subject.csv).
+
+V4 tested: (1) `200 ms + 600 ms` median baseline wander removal; (2) `0.5–50 Hz` bandpass + `60 Hz` notch + `sym4` DWT soft-thresholding (`level=4`, `threshold_scale=0.45`); (3) 4-channel dual-scale 1D ECG (`2` global + `2` per-beat shape-normalized); (4) EMG + drift augmentations; (5) fast-mode training (`E6` + `E7_SeqBiGRU` only, Focal Loss + `label_smoothing=0.05`); and (6) clean vs. noisy (`~`) vs. excluding-`203` sensitivity evaluation.
+
+### V4 Validation Comparison (`n = 15,791`)
+
+| Experiment | Model | Acc | Bal. Acc | Macro-F1 | Weighted-F1 | MCC | N F1 | S F1 | V F1 | F F1 | Q F1 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `E1_RandomForest` | Random Forest | 0.8424 | 0.3465 | 0.3355 | 0.7788 | 0.3175 | 0.9125 | 0.0310 | 0.7342 | 0.0000 | 0.0000 |
+| `E6` | 3-Branch Fusion (`gated`, 4ch) | 0.8352 | 0.4330 | 0.3979 | 0.7865 | 0.3379 | 0.9160 | 0.2511 | 0.8143 | 0.0061 | 0.0019 |
+| **`E7_SeqBiGRU`** | **Multi-Beat BiGRU (`E6` + RR)** | **0.8462** | **0.4376** | **0.4102** | **0.7964** | **0.3843** | **0.9266** | **0.2723** | **0.8398** | **0.0104** | 0.0019 |
+
+### V4 Held-Out Test (`E7_SeqBiGRU`, `n = 17,395`) & Clean vs. Noisy vs. No-203 Breakdown
+
+| Subset | Beats | Acc | Bal. Acc | Macro-F1 | Weighted-F1 | MCC | N F1 | S F1 | V F1 | F F1 | Q F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Full Test (All 7 Subjects)** | 17,395 | 0.7865 | 0.5435 | 0.4647 | 0.8257 | 0.5020 | 0.8887 | 0.2520 | 0.5432 | 0.0032 | 0.6361 |
+| **Clean Segments Only (`~=0`)** | 16,006 | 0.7889 | 0.5376 | 0.4576 | 0.8267 | 0.5092 | 0.8920 | 0.2135 | 0.5408 | 0.0036 | 0.6383 |
+| **Noisy Segments Only (`~!=0`)** | 1,389 | 0.7588 | 0.6066 | 0.5413 | 0.8126 | 0.4102 | 0.8522 | 0.4962 | 0.5667 | — | 0.2500 |
+| **Diagnostic: Excluding Record 203** | 14,415 | 0.8348 | 0.5570 | 0.4760 | 0.8610 | 0.5601 | 0.9286 | 0.2979 | 0.4639 | 0.0053 | 0.6844 |
+
+- **V4 Per-Subject Test Accuracies (`E7_SeqBiGRU_test_per_subject.csv`):** `111`: **99.76%** *(best across all 4 versions!)*, `209`: `90.38%`, `219`: `87.51%`, `210`: `87.31%`, `118`: `74.44%`, `217`: `59.19%`, `203`: `55.30%`.
+
+### V1 → V4 Overall Assessment (Why V4 Regressed vs. V2/V3)
+1. **Did V4 improve overall over V2/V3?** **No — V4 regressed overall (`0.4647` Test Macro-F1, `0.7865` Test Acc)** compared to **V2 (`0.5827` Val Macro-F1, `0.8483` Test Acc, `0.6078` Test MCC)** and **V3 (`0.6404` Test Bal.Acc, `0.6255` Test MCC, `0.9253` Test `Q` F1)**.
+2. **Exact root cause:** `sym4` DWT soft-thresholding (`D1–D2`) and `200 ms` median filtering **erased the sharp high-frequency pacemaker spikes** in `Q`, causing `val Q_F1` to drop to `0.0019` (`104`) and `657` paced beats in `217` to be misclassified as `V` (`217` accuracy dropped `87.9% → 59.2%`).
+3. **What V4 DID prove:**
+   - **4-channel dual-scale normalization** lifted unseen LBBB subject `111` to **`99.76%` accuracy** (from `66.9%` in V1).
+   - **`E7_SeqBiGRU` beat `E6`** on validation (`0.4102` vs `0.3979`, `V_F1 = 0.8398`).
+   - **Clean vs. Noisy diagnostic** proved `~`-flagged noisy segments (`0.7588` acc) are NOT the main bottleneck; Record `203` (`55.3%` acc) fails across its clean segments too due to axis shifts and AFib/multiform morphology.
+4. **Best Models Across All 4 Versions:** **V2 (`E6` gated + `0.5–55 Hz` + `focal`)** for overall Accuracy (`84.83%`) & Val Macro-F1 (`0.5827`), and **V3 (`E6` gated + `0.5–55 Hz` + `logit_adjust`)** for Test Balanced Accuracy (`0.6404`), Test MCC (`0.6255`), `S` F1 (`0.3247`), and `Q` F1 (`0.9253`).
+
+
 

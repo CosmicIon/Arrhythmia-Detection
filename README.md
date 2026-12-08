@@ -68,21 +68,24 @@ Physiological Features (37) ─► PhysiologicalFeatureMLP ──►  64-dim ─
 
 ---
 
-## 6. Measured Kaggle Results (V1 → V2 → V3)
+## 6. Measured Kaggle Results (V1 → V2 → V3 → V4)
 
-Full tables, confusion matrices, per-subject breakdowns, and plots are archived in [EXPERIMENT_REPORT.md](file:///d:/CODING/github/Arrhythmia-Detection/EXPERIMENT_REPORT.md), [docs/v1_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results), [docs/v2_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v2_results), and [docs/v3_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v3_results).
+Full tables, confusion matrices, per-subject breakdowns, and plots are archived in [EXPERIMENT_REPORT.md](file:///d:/CODING/github/Arrhythmia-Detection/EXPERIMENT_REPORT.md), [docs/v1_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v1_results), [docs/v2_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v2_results), [docs/v3_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v3_results), and [docs/v4_results/](file:///d:/CODING/github/Arrhythmia-Detection/docs/v4_results).
 
 ### 5-Class Patient-Independent Comparison (Tesla T4 GPU)
-- **Validation Best (`E6` 3-Branch Gated Fusion):**
-  - **V1 (`weighted_ce`):** Val Macro-F1 `0.3882` | Acc `0.8305` | Bal.Acc `0.4224` | MCC `0.3392`
-  - **V2 (`focal` + label smooth):** **Val Macro-F1 `0.5827`** | **Acc `0.9265`** | Bal.Acc `0.5357` | **MCC `0.7373`**
-  - **V3 (`logit_adjust` + label smooth):** Val Macro-F1 `0.5062` | Acc `0.8787` | **Bal.Acc `0.5459`** | MCC `0.5968` (beating `E1` `0.3412`, `E2` `0.2914`, `E3` `0.2398`, `E4` `0.3208`, `E5` `0.3936`, `E7_SeqBiGRU` `0.4635`)
 - **Held-Out Test (`n = 17,395`, 7 unseen subjects):**
-  - **V1 (`E6_gated`):** Acc `0.7773` | Bal.Acc `0.5877` | **Macro-F1 `0.5543`** | Weighted-F1 `0.8386` | MCC `0.5499`
-  - **V2 (`E6`):** **Acc `0.8483`** | Bal.Acc `0.6074` | Macro-F1 `0.5386` | Weighted-F1 `0.8669` | MCC `0.6078`
-  - **V3 (`E6`):** Acc `0.8420` | **Bal.Acc `0.6404`** | Macro-F1 `0.5395` | **Weighted-F1 `0.8677`** | **MCC `0.6255`** | **`S_F1 = 0.3247`** | **`Q_F1 = 0.9253`** (`P=1.0000`) | `N_F1 = 0.9013` | `V_F1 = 0.5359` | `F_F1 = 0.0105` (`N→F` false positives cut **91.5%**: `2,080 → 430 → 177`; 6/7 test subjects scored `87.9%–97.2%` acc, with noisy AFib subject `203` at `45.1%`).
+  - **V1 (`E6_gated`, `weighted_ce`):** Acc `0.7773` | Bal.Acc `0.5877` | **Macro-F1 `0.5543`** | Weighted-F1 `0.8386` | MCC `0.5499`
+  - **V2 (`E6` gated, `focal` + smooth, `0.5–55 Hz`) — Best Overall Acc & Val Macro-F1 (`0.5827`):** **Acc `0.8483`** | Bal.Acc `0.6074` | Macro-F1 `0.5386` | Weighted-F1 `0.8669` | MCC `0.6078` | `N_F1 = 0.9073`
+  - **V3 (`E6` gated, `logit_adjust` + smooth, `0.5–55 Hz`) — Best Test Bal.Acc & MCC:** Acc `0.8420` | **Bal.Acc `0.6404`** | Macro-F1 `0.5395` | **Weighted-F1 `0.8677`** | **MCC `0.6255`** | **`S_F1 = 0.3247`** | **`Q_F1 = 0.9253`** (`P=1.0000`)
+  - **V4 (`E7_SeqBiGRU`, median+`sym4`+4ch+`focal`):** Acc `0.7865` | Bal.Acc `0.5435` | Macro-F1 `0.4647` | Weighted-F1 `0.8257` | MCC `0.5020` *(regressed because `sym4`+median denoising erased pacemaker spikes on `Q`, dropping `217` to `59.2%`, though 4-ch dual-scale lifted `111` to `99.76%` and `E7` beat `E6` on val `0.4102` vs `0.3979`)*
 
-### Standard 4-Class DS1/DS2 Inter-Patient Benchmark (`E7_4class_DS2`, `n = 47,550`)
+### V4 Clean vs. Noisy vs. Excluding-203 Diagnostic ([E7_SeqBiGRU_test_noise_breakdown.csv](file:///d:/CODING/github/Arrhythmia-Detection/docs/v4_results/metrics/E7_SeqBiGRU_test_noise_breakdown.csv))
+- **Full Test (`17,395`):** Acc `0.7865` | Bal.Acc `0.5435` | Macro-F1 `0.4647` | MCC `0.5020`
+- **Clean Segments Only (`~=0`, `16,006`):** Acc `0.7889` | Bal.Acc `0.5376` | Macro-F1 `0.4576` | MCC `0.5092`
+- **Noisy Segments Only (`~!=0`, `1,389`):** Acc `0.7588` | Bal.Acc `0.6066` | Macro-F1 `0.5413` | MCC `0.4102`
+- **Excluding Record 203 (`14,415`):** Acc `0.8348` | Bal.Acc `0.5570` | Macro-F1 `0.4760` | MCC `0.5601`
+
+### Standard 4-Class DS1/DS2 Inter-Patient Benchmark (`E7_4class_DS2`, V3, `n = 47,550`)
 - **Accuracy `0.8256`** | Balanced Acc `0.5598` | Weighted-F1 `0.8651` | Macro-F1 `0.5029` | MCC `0.4379`
 - Per-class F1: **`N = 0.8997`**, **`V = 0.8868`** (`Se 96.0%`, `P 82.4%`), `S = 0.1864`, `F = 0.0388`.
 
